@@ -1,13 +1,13 @@
 import { migrate, sqlite } from '@spacendigital/db';
 import type { CreateProductInput } from '../src/catalog/product-service.js';
 import type { Product } from '../src/entities.js';
-import { type SpcndCore, createSpcndCore } from '../src/index.js';
+import { type SpcndCore, type SpcndCoreConfig, createSpcndCore } from '../src/index.js';
 
 /** Fresh isolated core over an in-memory SQLite with migrations applied. */
-export async function createTestCore(): Promise<SpcndCore> {
+export async function createTestCore(config: Omit<SpcndCoreConfig, 'db'> = {}): Promise<SpcndCore> {
   const db = await sqlite(':memory:').connect();
   await migrate(db);
-  return createSpcndCore({ db });
+  return createSpcndCore({ ...config, db });
 }
 
 export async function seedProduct(

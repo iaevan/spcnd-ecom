@@ -81,7 +81,9 @@ export function randomToken(n = 32): string {
   return base64Url(bytes);
 }
 
-async function hmacKey(secret: string): Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>>> {
+async function hmacKey(
+  secret: string,
+): Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>>> {
   return crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),

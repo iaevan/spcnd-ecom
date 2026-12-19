@@ -26,6 +26,7 @@ export * from './cart/cart-service.js';
 export * from './checkout/checkout-service.js';
 export * from './orders/order-service.js';
 export * from './sessions/session-service.js';
+export * from './webhooks/webhook-service.js';
 export * from './media/media-service.js';
 export * from './downloads/download-service.js';
 export * from './queue/memory-queue.js';

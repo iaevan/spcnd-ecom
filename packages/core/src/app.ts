@@ -49,6 +49,7 @@ import {
 } from './services/interfaces.js';
 import { DbSessionStore } from './sessions/session-service.js';
 import { SettingsService } from './settings/service.js';
+import { WebhookService, type WebhookServiceDeps } from './webhooks/webhook-service.js';
 
 /** DI tokens for the core services (plugins resolve these from the container). */
 export const SPCND_DB = createToken<SpcndDb>('SpcndDb');
@@ -61,6 +62,7 @@ export const CHECKOUT_SERVICE = createToken<CheckoutService>('CheckoutService');
 export const MEDIA_SERVICE = createToken<MediaService>('MediaService');
 export const DOWNLOAD_SERVICE = createToken<DownloadService>('DownloadService');
 export const SETTINGS_SERVICE = createToken<SettingsService>('SettingsService');
+export const WEBHOOK_SERVICE = createToken<WebhookService>('WebhookService');
 
 export interface SpcndCoreConfig {
   /** A connected SpcndDb or a lazy DbConfig from @spacendigital/db. */
@@ -84,6 +86,13 @@ export interface SpcndCoreConfig {
   logger?: Logger;
   /** Platform capabilities for plugin gating, e.g. 'node:fs'. */
   capabilities?: string[];
+  /** Public store URL (webhook X-WC-Webhook-Source, absolute links). */
+  siteUrl?: string;
+  /** Outbound webhook options (custom fetch, dev-only private hosts, timeout). */
+  webhooks?: Pick<
+    WebhookServiceDeps,
+    'fetch' | 'allowPrivateHosts' | 'timeoutMs' | 'payloadBuilder'
+  >;
 }
 
 export interface SpcndCore {
@@ -100,6 +109,7 @@ export interface SpcndCore {
   checkout: CheckoutService;
   media: MediaService;
   downloads: DownloadService;
+  webhooks: WebhookService;
   sessions: SessionStore;
   cache: CacheAdapter;
   queue: QueueAdapter;
@@ -222,6 +232,16 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   container.register(CHECKOUT_SERVICE, checkout);
   container.register(MEDIA_SERVICE, media);
   container.register(DOWNLOAD_SERVICE, downloads);
+  const webhooks = new WebhookService({
+    db,
+    bus,
+    queue,
+    log,
+    siteUrl: config.siteUrl,
+    ...config.webhooks,
+  });
+  webhooks.attach();
+  container.register(WEBHOOK_SERVICE, webhooks);
 
   // Download permissions follow paid statuses (grant-after-payment setting).
   bus.on(orderStatusChanged, async ({ order }) => {
@@ -272,6 +292,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     checkout,
     media,
     downloads,
+    webhooks,
     sessions,
     cache,
     queue,
