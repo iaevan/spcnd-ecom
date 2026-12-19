@@ -127,10 +127,9 @@ interface Deps {
  * Session-backed cart (WC_Cart; core-architecture report §6). The cart id is
  * the session key.
  *
- * Session cookie shape at the HTTP layer is the placeholder
- * `{customer_id}|{expiration}|{expiring}|{TODO_integrity_tag}` —
- * TODO:security-blocked — SECURITY_WORK item S2 supplies the integrity-tag
- * computation and the DB-backed store; core only ever sees the session key.
+ * The HTTP layer carries the session key in the integrity-tagged cookie
+ * `{customer_id}|{expiration}|{expiring}|{tag}` (sessions/session-service.ts
+ * SessionCookieCodec); core only ever sees the session key.
  */
 export class CartService {
   constructor(private readonly deps: Deps) {}

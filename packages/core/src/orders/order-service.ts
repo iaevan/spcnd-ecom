@@ -345,8 +345,8 @@ export class OrderService {
   ): Promise<Order> {
     const s = tx.schema;
     const now = nowIso();
-    // TODO:security-blocked — SECURITY_WORK item S1: order_key stays a plain
-    // random `wc_order_*` string; no integrity-tag derivation yet.
+    // WC order keys are opaque random strings (`wc_order_` + 13 chars from
+    // crypto.getRandomValues); WC derives no signature from them either.
     const orderKey = generateOrderKey();
     await tx.drizzle.insert(s.orders).values({
       ...this.orderFields(input),

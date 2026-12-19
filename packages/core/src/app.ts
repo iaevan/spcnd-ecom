@@ -47,7 +47,7 @@ import {
   type SessionStore,
   TAX_SERVICE,
 } from './services/interfaces.js';
-import { MemorySessionStore } from './sessions/session-service.js';
+import { DbSessionStore } from './sessions/session-service.js';
 import { SettingsService } from './settings/service.js';
 
 /** DI tokens for the core services (plugins resolve these from the container). */
@@ -146,7 +146,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   const settings = new SettingsService(db);
   const jobs = new ScheduledJobs();
 
-  const sessions = config.sessionStore ?? new MemorySessionStore();
+  const sessions = config.sessionStore ?? new DbSessionStore(db);
   const cache = config.cacheAdapter ?? new MemoryCacheAdapter();
   const queue = config.queueAdapter ?? new MemoryQueueAdapter();
   const search = config.searchAdapter ?? new DbSearchAdapter(db);
@@ -231,6 +231,15 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   });
 
   for (const job of retentionJobs(db, settings)) jobs.register(job);
+  if (sessions instanceof DbSessionStore) {
+    jobs.register({
+      name: 'sessions.cleanup',
+      schedule: '0 */12 * * *',
+      run: async () => {
+        await sessions.cleanupExpired();
+      },
+    });
+  }
   const memoryQueue = queue instanceof MemoryQueueAdapter ? queue : null;
   if (memoryQueue) {
     jobs.register({
