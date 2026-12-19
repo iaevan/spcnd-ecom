@@ -1,0 +1,30 @@
+# spcnd-ecom
+
+The batteries-included entry point. `createSpcndApp()` connects the database,
+runs migrations, wires every built-in plugin (tax, shipping, payments, reviews,
+email, analytics, auth) and returns the core, the REST API and a job runner.
+
+```ts
+import { createSpcndApp, sqlite } from 'spcnd-ecom';
+
+const app = await createSpcndApp({
+  db: sqlite('./spcnd.db'),
+  secret: process.env.SPCND_SECRET, // signs session cookies; required in production
+});
+
+const handler = app.api.createHandler(); // (Request) => Promise<Response>
+setInterval(() => app.runJobs(), 60_000); // webhooks, emails, session cleanup
+```
+
+Options worth knowing:
+
+- `migrate` (default `true`, or `{ dir }`) and `seed` (a `SeedData` object).
+- `payments: { gateways: [new StripeGateway({ secretKey })] }` adds gateways beside COD, BACS and Cheque.
+- `email: transport` picks how mail is sent (console by default).
+- `autoDiscoverPlugins: true` scans `node_modules` for `spcnd-plugin-*` packages (off by default).
+- `node.ts` (`spcnd-ecom/node`) serves the bundled admin SPA from Node.
+
+The package also ships the `spcnd-ecom` CLI (see `@spacendigital/cli`) and
+re-exports core, db helpers, the plugin API and the WooCommerce compat layer.
+
+Part of [spcnd-ecom](../../README.md).

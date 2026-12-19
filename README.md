@@ -1,78 +1,91 @@
 # spcnd-ecom
 
-> **WooCommerce for the JavaScript world.** A MIT-licensed, fully-featured, behavioral-parity
-> reimplementation of WooCommerce as an installable TypeScript library.
+> **WooCommerce for the JavaScript world.** A MIT-licensed reimplementation of WooCommerce's
+> behaviour as an installable TypeScript library.
 
-Nothing in the JS ecosystem comes close to WooCommerce's depth (products, cart, checkout, orders,
-payments, shipping, tax, coupons, reviews, customers, webhooks, admin SPA, REST API, plugin
-system). spcnd-ecom closes that gap with a stack you actually want to use in 2026: Hono + Drizzle
-+ Zod + Astro + React, on SQLite / PostgreSQL / MySQL.
+Products and variations, cart, coupons, checkout, orders, refunds, payments, shipping, tax,
+reviews, customers, email, webhooks, reports, a REST API with WooCommerce v3 shapes, an
+admin app, and a plugin system that speaks WooCommerce hook names. Built on Hono, Drizzle
+and React, on SQLite, PostgreSQL or MySQL.
+
+## Quick start
+
+```bash
+npm install spcnd-ecom
+npx spcnd-ecom init      # asks about plugins, database, store URL, admin, email, seed data
+npm run dev              # API at http://localhost:4321/api, admin at /spcnd-admin
+```
+
+Or wire it into your own server:
+
+```ts
+import { createSpcndApp, sqlite } from 'spcnd-ecom';
+
+const app = await createSpcndApp({ db: sqlite('./spcnd.db'), secret: process.env.SPCND_SECRET });
+export default { fetch: app.api.createHandler() };
+```
 
 ## What it is
 
-- An **installable library** (`npm install spcnd-ecom`), not a hosted product. You drop it into
-  your Astro / Next / Hono / Remix / Express app and call factory functions.
-- **Full behavioral parity with WooCommerce trunk.** Every feature, data model, algorithm, hook,
-  and REST shape is reproduced.
-- **Two-layer plugin system**: a clean typed core (`@spacendigital/plugin-system`) for new JS plugins,
-  plus `@spacendigital/compat-wc` that re-exposes the WooCommerce hook names, meta tables, and REST
-  shapes so PHP WC plugin authors can port with mostly mechanical translation.
-- **Multi-dialect storage**: SQLite (zero-config default), PostgreSQL (production), MySQL.
-- **One Astro demo app** (in `apps/demo`) showing the canonical wiring — both storefront and
-  admin — with seed data and end-to-end purchase flow.
+- **An installable library**, not a hosted product. Mount the API in Astro, Hono, Express,
+  Remix or anything that speaks `fetch`.
+- **WooCommerce behaviour**: totals and rounding, tax rate lookup, shipping zones, coupon
+  rules, order status transitions and their events, stock handling, emails and REST v3
+  shapes follow WooCommerce trunk. `tests/compat` checks 37 plugin-facing behaviours.
+- **Two plugin layers**: a typed bus and container for new JS plugins, plus
+  `@spacendigital/compat-wc`, which exposes WooCommerce hook names, options and meta so PHP
+  plugins can be ported with mostly mechanical changes.
+- **Edge-friendly crypto**: passwords, sessions, webhooks and gateway signatures use
+  WebCrypto only; Stripe and PayPal are called over `fetch`.
 
 ## What it isn't
 
 - Not a WordPress plugin. There is no PHP runtime.
-- Not a hosted SaaS. You run it on your own Node server (Cloudflare Workers support is a v2 goal).
-- Not a payment processor — it integrates with Stripe, PayPal, COD, BACS, Cheque, etc.
+- Not a hosted SaaS. You run it on your own Node server (Cloudflare Workers is the v2 goal).
+- Not a payment processor. It integrates with Stripe, PayPal, Cash on delivery, Bank
+  transfer and Cheque.
 
-## Repo layout
+## Packages
 
-```
-spcnd-ecom/
-├── README.md                               # this file (only .md at repo root)
-└── docs/
-    ├── AGENTS.md                           # THE spec. Fable reads this end-to-end.
-    ├── SESSION_START.md                    # Resume protocol for Fable sessions.
-    ├── RESUME.md                           # Current build state, what's done, next steps.
-    ├── DECISIONS.md                        # Spec-gap decisions honored by all sessions.
-    ├── OWNER_PLAN.md                       # Future repo-transfer plan (do not act on it).
-    ├── woocommerce_comprehensive_report.md # WC internals — behavioral reference
-    ├── woocommerce-core-architecture-report.md # WC architecture — behavioral reference
-    ├── woocommerce-feature-parity-report.md   # feature parity checklist
-    ├── woocommerce-analysis.md                # earlier WC analysis (data tables, controllers)
-    └── woocommerce_api_reference.md          # WC REST controller reference
-```
+| Package | What it does |
+|---|---|
+| [`spcnd-ecom`](packages/spcnd-ecom) | `createSpcndApp()` and the `spcnd-ecom` CLI; start here |
+| [`@spacendigital/core`](packages/core) | Catalog, cart, checkout, orders, sessions, webhooks, address rules |
+| [`@spacendigital/api`](packages/api) | Hono REST API: v1, WooCommerce v3, storefront, auth |
+| [`@spacendigital/auth`](packages/auth) | Accounts, passwords, sessions, password reset, API keys |
+| [`@spacendigital/payments`](packages/payments) | Offline gateways, Stripe, PayPal, saved payment methods |
+| [`@spacendigital/tax`](packages/tax) | WooCommerce tax engine |
+| [`@spacendigital/shipping`](packages/shipping) | Zones, flat rate, free shipping, local pickup |
+| [`@spacendigital/email`](packages/email) | 22 transactional templates and transports |
+| [`@spacendigital/reviews`](packages/reviews) | Reviews, moderation, rating sync |
+| [`@spacendigital/analytics`](packages/analytics) | Reports and leaderboards |
+| [`@spacendigital/db`](packages/db) | Schemas for three databases, migrations, seeding |
+| [`@spacendigital/plugin-system`](packages/plugin-system) | Typed bus, container, plugin contract |
+| [`@spacendigital/compat-wc`](packages/compat-wc) | WooCommerce hook, option, meta and REST compatibility |
+| [`@spacendigital/types`](packages/types) | Enums, ids, `Money` |
+| [`@spacendigital/cli`](packages/cli) | `init`, `db`, `admin` commands |
+| [`@spacendigital/astro`](packages/adapters/astro) / [`react`](packages/adapters/react) / [`next`](packages/adapters/next) | Framework adapters (Next is a stub) |
+| [`@spacendigital/ui`](packages/ui) | Admin UI components |
+| [`apps/admin`](apps/admin) | Admin SPA served at `/spcnd-admin` |
+| [`apps/demo`](apps/demo) | Astro demo store with Playwright tests |
 
-The `docs/AGENTS.md` spec encodes all architecture decisions (multi-dialect DB, two-layer
-plugin system, installable-library product shape, Hono-only API, separate admin SPA, opt-in
-plugin auto-discovery, plugin TUI, etc.) and is the single source of truth for the build.
-
-## Building it
-
-This repo is being built by Fable in passes — each pass resumes by reading
-`docs/SESSION_START.md` and continuing from `docs/RESUME.md`'s next step. The five
-`docs/woocommerce-*.md` files are the behavioral reference for WC internals.
-
-Once Fable has run, the resulting structure matches §3 of `docs/AGENTS.md`:
-
-```
-packages/   # 16 packages
-apps/       # admin (Vite+React) + demo (Astro)
-```
-
-## Running it (post-build)
+## Developing
 
 ```bash
-npm install spcnd-ecom
-npx spcnd-ecom init
-# TUI lets you choose: storage dialect (SQLite/PG/MySQL), DB URL, auth provider,
-# email provider, environment, seed data, plugin auto-discovery.
-npm run dev
-# storefront: http://localhost:4321
-# admin:      http://localhost:4321/spcnd-admin
+pnpm install
+pnpm build
+pnpm test              # unit tests plus tests/compat and tests/integration
+pnpm lint && pnpm typecheck
+pnpm depcruise         # enforces the package dependency rules
+pnpm test:e2e          # Playwright against apps/demo (needs a Chromium install)
 ```
+
+Postgres and MySQL integration runs need `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL`
+pointing at empty databases.
+
+Docs: `docs/AGENTS.md` is the spec, `docs/DECISIONS.md` records where the build departs from
+it, and `docs/RESUME.md` holds the build state. The `docs/woocommerce-*.md` reports are the
+behavioural reference.
 
 ## License
 

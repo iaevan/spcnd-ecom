@@ -1,5 +1,48 @@
 # RESUME — build state handoff
 
+## Current state (Dec 19, 2026): v1 feature-complete on branch `finish/v1`
+
+Every build step (1–17) and every deferred security item (S1–S8 in
+`docs/SECURITY_WORK.md`) has landed. No `TODO:security-blocked` markers remain.
+The work sits on branch `finish/v1` with a pull request to `main` for review
+(the brief for this pass asked for a PR instead of pushing to main).
+
+What landed in this pass:
+
+- Lint and typecheck cleaned up (admin tsconfig needed the DOM lib).
+- S1 integrity helpers (HMAC-SHA256, SHA-256, timing-safe compare, random tokens).
+- S2 sessions: signed `customerKey|expiration|expiring|tag` cookie, 48h TTL,
+  DB store with cleanup job, guest → customer migration.
+- S3 webhooks: CRUD, WC delivery headers and base64 HMAC signature, queue,
+  auto-disable after 5 failures, private-host blocking.
+- S4 auth: PBKDF2 passwords, roles and capabilities, sessions, password reset,
+  REST API keys (stored as SHA-256 hashes).
+- S5 payments: Stripe (PaymentIntents, saved cards, webhooks, refunds) and PayPal
+  (Orders v2, capture, webhook verification, refunds) over fetch; saved tokens.
+- S6 API auth: bearer sessions + API keys with read/write permissions, login
+  throttling, storefront accounts, inbound payment webhooks.
+- S7 admin: real login, API keys screen, webhooks screen, demo login/register/reset.
+- S8 i18n: states for 14 countries, address formats, locale field rules, postcode checks.
+- `@spacendigital/cli` (init TUI + db/admin commands) and the `spcnd-ecom` meta-package.
+- WC parity fix: cart and order totals now round to whole cents (store price decimals).
+- `product.get_price` filter, `OrderService.addProduct`, v3 `POST /orders`.
+- `tests/compat` (37 WC hook behaviours) and `tests/integration` (REST over the full stack;
+  Postgres/MySQL run when `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL` are set).
+- A README in every package; root README rewritten.
+
+Not verified in this pass: the Playwright e2e suite (no browser could be
+downloaded in the build environment) and the Postgres/MySQL integration runs
+(no database servers available). Run both before a release.
+
+Open for later: the Next.js adapter is still a stub (planned after v1);
+Cloudflare Workers support is the v2 goal (`docs/EDGE_V2_HARDENING.md`).
+
+---
+
+The rest of this file is the build history from the earlier Fable 5 passes.
+Its Fable/Opus split and "security-blocked" instructions no longer apply.
+
+
 Working notes for continuing the spcnd-ecom build across sessions. Read this, then
 `docs/AGENTS.md` (the spec — skip §6 and §7 entirely on Fable 5; those sections
 describe security-adjacent work that is deferred, see `docs/SECURITY_WORK.md`),

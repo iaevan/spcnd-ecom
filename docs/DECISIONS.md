@@ -89,3 +89,34 @@ Spec-gap decisions made during the build, per the operating instructions.
 - Decision: `RedisCacheAdapter` takes any ioredis-compatible client instance in its
   constructor; ioredis itself is not a dependency of the monorepo.
 - Rationale: Keeps install light; users who want Redis already have a client object.
+
+## DECISION-11: REST API key secrets are stored hashed
+- Context: WooCommerce stores `consumer_secret` in plain text (it needs it for OAuth 1.0a
+  signatures over HTTP) and only the key as a hash.
+- Decision: Both `ck_` and `cs_` are stored as SHA-256 hashes and shown once at creation.
+  API keys authenticate with HTTP Basic (or query parameters over HTTPS); OAuth 1.0a over
+  plain HTTP is not supported.
+- Rationale: A leaked database cannot be replayed against the API. Basic auth over TLS is
+  what nearly every WC integration uses in practice.
+
+## DECISION-12: The CLI writes `spcnd-ecom.config.mjs`, not `.ts`
+- Context: §14 says `init` writes `spcnd-ecom.config.ts`.
+- Decision: The config is a JSDoc-typed ES module (`.mjs`) and a small `spcnd-server.mjs`.
+- Rationale: It runs with plain `node` and no TypeScript loader, while editors still get
+  types through the JSDoc `@type` import.
+
+## DECISION-13: Totals round to the store's price decimals
+- Context: Engines work in 4dp minor units; WC rounds cart and order totals to
+  `woocommerce_price_num_decimals` (2 by default) at the line and total level.
+- Decision: The discounts engine and totals engine scale to `price_num_decimals` internally
+  and round there (`roundCents`), so totals land on whole cents (58.99, never 58.9875).
+- Rationale: Behavioural parity with WC totals, refunds and gateway amounts.
+
+## DECISION-14: Pricing filter `product.get_price` is applied when the cart prices a line
+- Context: WC plugins change prices through `woocommerce_product_get_price`, which WC applies
+  on every `get_price()` call.
+- Decision: The filter runs where the cart and `OrderService.addProduct` read a line's unit
+  price; the stored product row is never changed. compat-wc aliases both the product and
+  variation hook names onto it.
+- Rationale: Covers dynamic-pricing plugins without a getter layer on every read.
+
