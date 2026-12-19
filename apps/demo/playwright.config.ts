@@ -21,6 +21,10 @@ export default defineConfig({
     url: 'http://localhost:4321/shop',
     timeout: 90_000,
     reuseExistingServer: !process.env.CI,
-    env: { SPCND_DB: '.data/e2e.db' },
+    env: {
+      SPCND_DB: '.data/e2e.db',
+      SPCND_DEMO_ADMIN_PASSWORD: 'e2e-admin-password',
+      SPCND_SECRET: 'e2e-secret-0123456789abcdef',
+    },
   },
 });

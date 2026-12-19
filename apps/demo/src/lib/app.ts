@@ -1,28 +1,33 @@
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import AnalyticsPlugin from '@spacendigital/analytics';
-import { createApi } from '@spacendigital/api';
 import { storefront } from '@spacendigital/astro';
-import { type SpcndCore, createSpcndCore } from '@spacendigital/core';
-import { type SeedData, migrate, runSeed, sqlite } from '@spacendigital/db';
-import EmailPlugin from '@spacendigital/email';
-import PaymentsPlugin from '@spacendigital/payments';
-import ReviewsPlugin from '@spacendigital/reviews';
-import ShippingPlugin from '@spacendigital/shipping';
-import TaxPlugin from '@spacendigital/tax';
 import type { Hono } from 'hono';
+import {
+  type PaymentGateway,
+  type SeedData,
+  type SpcndApp,
+  type SpcndCore,
+  StripeGateway,
+  createSpcndApp,
+  randomString,
+  sqlite,
+} from 'spcnd-ecom';
 import seed from '../../seed.json';
 
 /**
- * Demo app boot: SQLite file + migrations + idempotent seed + the full
- * plugin roster. One instance per server process (survives dev HMR via
- * globalThis).
+ * Demo app boot through the public `createSpcndApp` (docs/AGENTS.md §1):
+ * SQLite file + migrations + idempotent seed + the default plugin roster.
+ * One instance per server process (survives dev HMR via globalThis).
+ *
+ * The seeded admin (admin@spcnd.test) gets SPCND_DEMO_ADMIN_PASSWORD, or a
+ * random password printed once on first boot. Set SPCND_SECRET outside dev.
  */
 
 export interface DemoApp {
+  app: SpcndApp;
   core: SpcndCore;
-  api: Hono<{ Variables: { core: SpcndCore } }>;
+  api: Hono;
   store: ReturnType<typeof storefront>;
 }
 
@@ -31,28 +36,58 @@ declare global {
   var __spcndDemo: Promise<DemoApp> | undefined;
 }
 
+function demoSeed(): SeedData {
+  const data = structuredClone(seed) as unknown as SeedData & {
+    users?: { email: string; password?: string; passwordHash?: string }[];
+  };
+  const fromEnv = process.env.SPCND_DEMO_ADMIN_PASSWORD;
+  const password = fromEnv ?? randomString(20);
+  for (const user of data.users ?? []) {
+    user.password = user.email === 'admin@spcnd.test' ? password : randomString(20);
+    delete user.passwordHash;
+  }
+  if (!fromEnv) {
+    console.log(
+      `[spcnd demo] admin@spcnd.test password (first boot only): ${password}\n` +
+        '             set SPCND_DEMO_ADMIN_PASSWORD to choose it.',
+    );
+  }
+  return data;
+}
+
 async function boot(): Promise<DemoApp> {
   const dataDir = resolve(process.cwd(), '.data');
   mkdirSync(dataDir, { recursive: true });
-  const db = await sqlite(process.env.SPCND_DB ?? resolve(dataDir, 'demo.db')).connect();
   // The db package may be bundled into the server chunk; resolve its real
   // on-disk location so the shipped migration files are found.
   const require = createRequire(import.meta.url);
   const dbEntry = require.resolve('@spacendigital/db');
-  await migrate(db, { dir: resolve(dirname(dbEntry), '../migrations/sqlite') });
-  await runSeed(db, seed as unknown as SeedData);
-  const core = await createSpcndCore({
-    db,
-    plugins: [
-      TaxPlugin,
-      ShippingPlugin,
-      PaymentsPlugin,
-      ReviewsPlugin,
-      EmailPlugin,
-      AnalyticsPlugin,
-    ],
+  const gateways: PaymentGateway[] = [];
+  if (process.env.STRIPE_SECRET_KEY) {
+    gateways.push(
+      new StripeGateway({
+        secretKey: process.env.STRIPE_SECRET_KEY,
+        publishableKey: process.env.STRIPE_PUBLISHABLE_KEY,
+        webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+      }),
+    );
+  }
+  const storeUrl = process.env.SPCND_STORE_URL ?? 'http://localhost:4321';
+  const app = await createSpcndApp({
+    db: sqlite(process.env.SPCND_DB ?? resolve(dataDir, 'demo.db')),
+    migrate: { dir: resolve(dirname(dbEntry), '../migrations/sqlite') },
+    seed: demoSeed(),
+    secret: process.env.SPCND_SECRET ?? 'spcnd-demo-dev-secret-change-me',
+    siteUrl: storeUrl,
+    payments: { gateways },
+    api: { secureCookies: storeUrl.startsWith('https://') },
   });
-  return { core, api: createApi(core), store: storefront(core) };
+  return {
+    app,
+    core: app.core,
+    api: app.api.app,
+    store: storefront(app.core),
+  };
 }
 
 export function getApp(): Promise<DemoApp> {

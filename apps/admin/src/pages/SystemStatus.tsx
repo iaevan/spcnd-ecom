@@ -5,7 +5,7 @@ import { api } from '../api.js';
 interface SystemStatus {
   environment: { dialect: string; node: string };
   database: { migrated: boolean };
-  security: { pending: string[] };
+  security: { auth: string; pending: string[] };
 }
 
 export function SystemStatusPage() {
@@ -27,15 +27,15 @@ export function SystemStatusPage() {
           <dd>{s?.database.migrated ? <Badge tone="green">applied</Badge> : '—'}</dd>
         </dl>
       </Card>
-      <Card title="Deferred security work (SECURITY_WORK.md)">
-        <ul className="space-y-1 text-sm">
-          {(s?.security.pending ?? []).map((item) => (
-            <li key={item} className="flex items-center gap-2">
-              <Badge tone="amber">pending</Badge>
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
+      <Card title="Security">
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <dt className="text-zinc-500">Authentication</dt>
+          <dd>
+            <Badge tone={s?.security.auth === 'enabled' ? 'green' : 'amber'}>
+              {s?.security.auth ?? '—'}
+            </Badge>
+          </dd>
+        </dl>
       </Card>
     </div>
   );

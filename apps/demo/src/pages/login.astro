@@ -2,11 +2,35 @@
 import Base from '../layouts/Base.astro';
 export const prerender = false;
 ---
-<Base title="login — spcnd demo store">
-  <h1 style="text-transform: capitalize;">login</h1>
-  <!-- TODO:security-blocked — docs/SECURITY_WORK.md S4/S7 -->
-  <p class="notice">
-    This flow is not available yet: credential handling ships with SECURITY_WORK items S4/S7.
-  </p>
-  <p><a href="/shop">← Back to the shop</a></p>
+<Base title="Login — spcnd demo store">
+  <h1>Login</h1>
+  <form id="login-form" style="max-width: 360px;">
+    <label>Email <input name="email" type="email" required autocomplete="username" data-testid="login-email" /></label>
+    <label>Password <input name="password" type="password" required autocomplete="current-password" data-testid="login-password" /></label>
+    <p id="login-error" class="notice" style="display: none;"></p>
+    <button class="primary" type="submit" data-testid="login-submit">Log in</button>
+  </form>
+  <p><a href="/register">Create an account</a> · <a href="/lost-password">Lost your password?</a></p>
+
+  <script>
+    document.querySelector<HTMLFormElement>('#login-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = new FormData(event.target as HTMLFormElement);
+      const response = await fetch('/api/store/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      });
+      if (response.ok) {
+        window.location.href = '/my-account';
+        return;
+      }
+      const body = await response.json().catch(() => ({}));
+      const error = document.querySelector<HTMLElement>('#login-error');
+      if (error) {
+        error.textContent = body.message ?? 'Login failed';
+        error.style.display = 'block';
+      }
+    });
+  </script>
 </Base>

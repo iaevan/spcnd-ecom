@@ -295,7 +295,6 @@ export function storeAdminRoutes() {
       },
       database: { migrated: true },
       security: {
-        // Grep-able deferral surface: what is stubbed until SECURITY_WORK lands.
         auth: core.container.tryResolve(AUTH_SERVICE) ? 'enabled' : 'not configured',
         pending: [],
       },
