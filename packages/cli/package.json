@@ -1,0 +1,36 @@
+{
+  "name": "@spacendigital/cli",
+  "version": "0.1.0",
+  "description": "spcnd-ecom CLI: `init` setup TUI, db migrate/rollback/seed/sync-lookups, admin create",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "spcnd": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.11.0",
+    "@spacendigital/analytics": "workspace:*",
+    "@spacendigital/auth": "workspace:*",
+    "@spacendigital/core": "workspace:*",
+    "@spacendigital/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}

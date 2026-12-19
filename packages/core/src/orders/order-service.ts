@@ -697,6 +697,7 @@ export class OrderService {
         taxLocation: location,
         shippingTaxClass: await settings.getString('shipping_tax_class'),
         vatExempt: await this.isVatExempt(id),
+        priceDecimals: await settings.getInt('price_num_decimals'),
       },
     });
 

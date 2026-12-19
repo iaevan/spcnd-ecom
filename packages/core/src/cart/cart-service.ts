@@ -484,6 +484,7 @@ export class CartService {
       taxLocation: opts.taxLocation ?? (await settings.baseLocation()),
       shippingTaxClass: await settings.getString('shipping_tax_class'),
       vatExempt: opts.vatExempt ?? false,
+      priceDecimals: await settings.getInt('price_num_decimals'),
     };
 
     const engine = new TotalsEngine(this.deps.tax);

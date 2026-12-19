@@ -101,3 +101,17 @@ describe('Discounts (WC_Discounts port)', () => {
     expect(total).toBe(5000);
   });
 });
+
+describe('WC cent precision (price_num_decimals)', () => {
+  it('floors percent discounts to whole cents and drips the remainder in cents', () => {
+    const d = new Discounts([item('a', 123500)], { sequential: false });
+    // WC: floor(1235¢ × 10%) = 123¢, cart total 123.5¢ → round 124¢ → +1¢.
+    expect(d.applyCoupon(coupon({}))).toBe(12400);
+    expect(d.getDiscountedPrice({ key: 'a' })).toBe(111100);
+  });
+
+  it('uses whole currency units for zero-decimal stores', () => {
+    const d = new Discounts([item('a', 1_234_0000)], { sequential: false, priceDecimals: 0 });
+    expect(d.applyCoupon(coupon({ amountPercent: 15 }))).toBe(185_0000);
+  });
+});

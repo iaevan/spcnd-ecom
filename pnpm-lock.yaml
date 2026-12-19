@@ -234,6 +234,34 @@ importers:
         specifier: ^3.1.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.1)
 
+  packages/cli:
+    dependencies:
+      '@clack/prompts':
+        specifier: ^0.11.0
+        version: 0.11.0
+      '@spacendigital/analytics':
+        specifier: workspace:*
+        version: link:../analytics
+      '@spacendigital/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@spacendigital/core':
+        specifier: workspace:*
+        version: link:../core
+      '@spacendigital/db':
+        specifier: workspace:*
+        version: link:../db
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.1.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.1)
+
   packages/compat-wc:
     dependencies:
       '@spacendigital/core':
@@ -442,6 +470,64 @@ importers:
         specifier: ^0.44.2
         version: 0.44.7(@types/better-sqlite3@7.6.13)(@types/pg@8.20.0)(better-sqlite3@11.10.0)(mysql2@3.23.0(@types/node@26.1.1))(pg@8.22.0)
     devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.1.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.1)
+
+  packages/spcnd-ecom:
+    dependencies:
+      '@spacendigital/analytics':
+        specifier: workspace:*
+        version: link:../analytics
+      '@spacendigital/api':
+        specifier: workspace:*
+        version: link:../api
+      '@spacendigital/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@spacendigital/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@spacendigital/compat-wc':
+        specifier: workspace:*
+        version: link:../compat-wc
+      '@spacendigital/core':
+        specifier: workspace:*
+        version: link:../core
+      '@spacendigital/db':
+        specifier: workspace:*
+        version: link:../db
+      '@spacendigital/email':
+        specifier: workspace:*
+        version: link:../email
+      '@spacendigital/payments':
+        specifier: workspace:*
+        version: link:../payments
+      '@spacendigital/plugin-system':
+        specifier: workspace:*
+        version: link:../plugin-system
+      '@spacendigital/reviews':
+        specifier: workspace:*
+        version: link:../reviews
+      '@spacendigital/shipping':
+        specifier: workspace:*
+        version: link:../shipping
+      '@spacendigital/tax':
+        specifier: workspace:*
+        version: link:../tax
+      '@spacendigital/types':
+        specifier: workspace:*
+        version: link:../types
+      hono:
+        specifier: ^4.6.14
+        version: 4.12.30
+    devDependencies:
+      '@spacendigital/admin':
+        specifier: workspace:*
+        version: link:../../apps/admin
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -666,6 +752,12 @@ packages:
   '@capsizecss/unpack@4.0.1':
     resolution: {integrity: sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ==}
     engines: {node: '>=18'}
+
+  '@clack/core@0.5.0':
+    resolution: {integrity: sha512-p3y0FIOwaYRUPRcMO7+dlmLh8PSRcrjuTndsiA0WAFbWES0mLZlrjVoBRZ9DzkPFJZG6KGkJmoEAY0ZcVWTkow==}
+
+  '@clack/prompts@0.11.0':
+    resolution: {integrity: sha512-pMN5FcrEw9hUkZA4f+zLlzivQSeQf5dRGJjSUbvVYDLvpKCdQx5OaknvKzgbtXOizhP+SJJJjqEbOe55uKKfAw==}
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
@@ -4092,6 +4184,17 @@ snapshots:
   '@capsizecss/unpack@4.0.1':
     dependencies:
       fontkitten: 1.0.3
+
+  '@clack/core@0.5.0':
+    dependencies:
+      picocolors: 1.1.1
+      sisteransi: 1.0.5
+
+  '@clack/prompts@0.11.0':
+    dependencies:
+      '@clack/core': 0.5.0
+      picocolors: 1.1.1
+      sisteransi: 1.0.5
 
   '@drizzle-team/brocli@0.10.2': {}
 

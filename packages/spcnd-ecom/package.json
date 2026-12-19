@@ -1,0 +1,56 @@
+{
+  "name": "spcnd-ecom",
+  "version": "0.1.0",
+  "description": "WooCommerce for the JavaScript world — one install for the spcnd-ecom engine, REST API, admin and CLI",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "spcnd-ecom": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    }
+  },
+  "files": ["dist", "admin"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iaevan/spcnd-ecom.git",
+    "directory": "packages/spcnd-ecom"
+  },
+  "keywords": ["ecommerce", "woocommerce", "commerce", "hono", "drizzle", "astro"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-admin.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spacendigital/analytics": "workspace:*",
+    "@spacendigital/api": "workspace:*",
+    "@spacendigital/auth": "workspace:*",
+    "@spacendigital/cli": "workspace:*",
+    "@spacendigital/compat-wc": "workspace:*",
+    "@spacendigital/core": "workspace:*",
+    "@spacendigital/db": "workspace:*",
+    "@spacendigital/email": "workspace:*",
+    "@spacendigital/payments": "workspace:*",
+    "@spacendigital/plugin-system": "workspace:*",
+    "@spacendigital/reviews": "workspace:*",
+    "@spacendigital/shipping": "workspace:*",
+    "@spacendigital/tax": "workspace:*",
+    "@spacendigital/types": "workspace:*",
+    "hono": "^4.6.14"
+  },
+  "devDependencies": {
+    "@spacendigital/admin": "workspace:*",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}
