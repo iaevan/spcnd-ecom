@@ -9,7 +9,7 @@
     "url": "https://github.com/iaevan/spcnd-ecom.git"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "turbo run build",
