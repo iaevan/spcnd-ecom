@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { storefront } from '@spacendigital/astro';
@@ -36,7 +36,7 @@ declare global {
   var __spcndDemo: Promise<DemoApp> | undefined;
 }
 
-function demoSeed(): SeedData {
+function demoSeed(firstBoot: boolean): SeedData {
   const data = structuredClone(seed) as unknown as SeedData & {
     users?: { email: string; password?: string; passwordHash?: string }[];
   };
@@ -46,10 +46,9 @@ function demoSeed(): SeedData {
     user.password = user.email === 'admin@spcnd.test' ? password : randomString(20);
     delete user.passwordHash;
   }
-  if (!fromEnv) {
+  if (!fromEnv && firstBoot) {
     console.log(
-      `[spcnd demo] admin@spcnd.test password (first boot only): ${password}\n` +
-        '             set SPCND_DEMO_ADMIN_PASSWORD to choose it.',
+      `[spcnd demo] admin@spcnd.test password: ${password} (set SPCND_DEMO_ADMIN_PASSWORD to choose it)`,
     );
   }
   return data;
@@ -73,10 +72,12 @@ async function boot(): Promise<DemoApp> {
     );
   }
   const storeUrl = process.env.SPCND_STORE_URL ?? 'http://localhost:4321';
+  const dbPath = process.env.SPCND_DB ?? resolve(dataDir, 'demo.db');
   const app = await createSpcndApp({
-    db: sqlite(process.env.SPCND_DB ?? resolve(dataDir, 'demo.db')),
+    db: sqlite(dbPath),
     migrate: { dir: resolve(dirname(dbEntry), '../migrations/sqlite') },
-    seed: demoSeed(),
+    // Seeding is idempotent; the admin row (and its password) is only created once.
+    seed: demoSeed(!existsSync(dbPath)),
     secret: process.env.SPCND_SECRET ?? 'spcnd-demo-dev-secret-change-me',
     siteUrl: storeUrl,
     payments: { gateways },
