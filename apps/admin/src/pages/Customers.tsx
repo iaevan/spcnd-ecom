@@ -1,6 +1,6 @@
-import { Badge, EmptyState, moneyString, Table } from '@spacendigital/ui';
+import { Badge, EmptyState, Table, moneyString } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
-import { api, type CustomerRow } from '../api.js';
+import { type CustomerRow, api } from '../api.js';
 
 export function CustomersPage() {
   const customers = useQuery({
@@ -15,7 +15,9 @@ export function CustomersPage() {
           <Table headers={['Name', 'Email', 'Role', 'Orders', 'Total spent', 'Registered']}>
             {customers.data.map((c) => (
               <tr key={c.id}>
-                <td className="px-3 py-2 font-medium">{c.displayName || `${c.firstName} ${c.lastName}`}</td>
+                <td className="px-3 py-2 font-medium">
+                  {c.displayName || `${c.firstName} ${c.lastName}`}
+                </td>
                 <td className="px-3 py-2 text-zinc-500">{c.email}</td>
                 <td className="px-3 py-2">
                   <Badge tone={c.role === 'admin' ? 'violet' : 'zinc'}>{c.role}</Badge>

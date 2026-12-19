@@ -4,10 +4,66 @@ export const prerender = false;
 ---
 <Base title="My account — spcnd demo store">
   <h1>My account</h1>
-  <!-- TODO:security-blocked — docs/SECURITY_WORK.md S4/S7: account area needs auth. -->
-  <p class="notice">
-    Accounts are not available yet in this build: authentication ships with SECURITY_WORK items
-    S4/S7. Guest checkout works end-to-end meanwhile.
-  </p>
-  <p><a href="/login">Login</a> · <a href="/register">Register</a> · <a href="/lost-password">Lost password</a></p>
+  <div id="account-guest" style="display: none;">
+    <p>You're not logged in.</p>
+    <p><a href="/login">Login</a> · <a href="/register">Register</a> · <a href="/lost-password">Lost password</a></p>
+  </div>
+  <div id="account-member" style="display: none;">
+    <p>Hello <strong id="account-name"></strong> (<span id="account-email"></span>) · <button id="logout" type="button">Log out</button></p>
+    <h2 style="font-size: 1rem;">Orders</h2>
+    <table>
+      <thead><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th></tr></thead>
+      <tbody id="account-orders"><tr><td colspan="4">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <script>
+    const show = (id: string) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'block';
+    };
+    const me = await fetch('/api/store/me');
+    if (!me.ok) {
+      show('account-guest');
+    } else {
+      const customer = await me.json();
+      show('account-member');
+      const name = document.getElementById('account-name');
+      if (name) name.textContent = customer.displayName || customer.email;
+      const email = document.getElementById('account-email');
+      if (email) email.textContent = customer.email;
+      const orders = (await (await fetch('/api/store/account/orders')).json()) as {
+        id: number;
+        status: string;
+        total: string;
+        currency: string;
+        dateCreated: string;
+        orderKey: string;
+      }[];
+      const tbody = document.getElementById('account-orders');
+      if (tbody) {
+        tbody.textContent = '';
+        if (orders.length === 0) {
+          const row = tbody.insertRow();
+          const cell = row.insertCell();
+          cell.colSpan = 4;
+          cell.textContent = 'No orders yet.';
+        }
+        for (const order of orders) {
+          const row = tbody.insertRow();
+          const link = document.createElement('a');
+          link.href = `/thank-you?order=${order.id}&key=${encodeURIComponent(order.orderKey)}`;
+          link.textContent = `#${order.id}`;
+          row.insertCell().append(link);
+          row.insertCell().textContent = new Date(order.dateCreated).toLocaleDateString();
+          row.insertCell().textContent = order.status;
+          row.insertCell().textContent = `${Number(order.total).toFixed(2)} ${order.currency}`;
+        }
+      }
+    }
+    document.getElementById('logout')?.addEventListener('click', async () => {
+      await fetch('/api/store/logout', { method: 'POST' });
+      window.location.href = '/shop';
+    });
+  </script>
 </Base>

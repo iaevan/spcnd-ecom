@@ -1,4 +1,4 @@
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
+import { type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 
 export async function createTestCore(): Promise<SpcndCore> {

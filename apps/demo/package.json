@@ -12,18 +12,13 @@
   },
   "dependencies": {
     "@astrojs/node": "^9.0.0",
-    "@spacendigital/analytics": "workspace:*",
     "@spacendigital/api": "workspace:*",
     "@spacendigital/astro": "workspace:*",
-    "@spacendigital/core": "workspace:*",
     "@spacendigital/db": "workspace:*",
-    "@spacendigital/email": "workspace:*",
-    "@spacendigital/payments": "workspace:*",
-    "@spacendigital/reviews": "workspace:*",
-    "@spacendigital/shipping": "workspace:*",
-    "@spacendigital/tax": "workspace:*",
     "astro": "^5.1.0",
-    "better-sqlite3": "^11.10.0"
+    "better-sqlite3": "^11.10.0",
+    "hono": "^4.6.14",
+    "spcnd-ecom": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.1"

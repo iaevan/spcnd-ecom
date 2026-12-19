@@ -53,7 +53,10 @@ class SqliteDb implements SpcndDb {
     this.client.exec(sqlScript);
   }
 
-  async queryRaw<T = Record<string, unknown>>(sqlText: string, params: unknown[] = []): Promise<T[]> {
+  async queryRaw<T = Record<string, unknown>>(
+    sqlText: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     const stmt = this.client.prepare(sqlText);
     if (stmt.reader) return stmt.all(...params) as T[];
     stmt.run(...params);

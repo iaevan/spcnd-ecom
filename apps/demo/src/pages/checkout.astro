@@ -11,6 +11,11 @@ interface StoreCart {
 }
 const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/store/cart');
 if (cart.items.length === 0) return Astro.redirect('/cart');
+const gateways = await store.fetchWithSession<{ id: string; title: string; description: string }[]>(
+  api,
+  Astro.request,
+  '/api/store/payment-methods',
+);
 ---
 <Base title="Checkout — spcnd demo store">
   <h1>Checkout</h1>
@@ -42,10 +47,13 @@ if (cart.items.length === 0) return Astro.redirect('/cart');
       <label>Order note <input name="customerNote" /></label>
 
       <h2 style="font-size: 1rem;">Payment</h2>
-      <label style="display: flex; align-items: center; gap: 0.5rem;">
-        <input type="radio" name="paymentMethod" value="cod" checked style="width: auto;" />
-        Cash on delivery
-      </label>
+      {gateways.map((gateway, index) => (
+        <label style="display: flex; align-items: center; gap: 0.5rem;" title={gateway.description}>
+          <input type="radio" name="paymentMethod" value={gateway.id} checked={index === 0} style="width: auto;" />
+          {gateway.title}
+        </label>
+      ))}
+      {gateways.length === 0 && <p class="notice">No payment methods are enabled.</p>}
 
       <p id="checkout-error" class="notice" style="display: none;"></p>
       <button class="primary" type="submit" data-testid="place-order" style="margin-top: 1rem;">
@@ -98,6 +106,11 @@ if (cart.items.length === 0) return Astro.redirect('/cart');
           error.textContent = body.message ?? 'Checkout failed';
           error.style.display = 'block';
         }
+        return;
+      }
+      // Off-site gateways (PayPal approval, 3-D Secure) send the shopper on first.
+      if (body.paymentRedirect) {
+        window.location.href = body.paymentRedirect;
         return;
       }
       window.location.href = `/thank-you?order=${body.orderId}&key=${body.orderKey}`;

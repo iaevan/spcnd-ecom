@@ -2,16 +2,16 @@ import {
   NotFoundError,
   REVIEWS_SERVICE,
   type Review,
+  type ReviewsService,
+  SETTINGS_SERVICE,
+  SPCND_DB,
+  type SettingsService,
+  SpcndError,
   reviewCreated,
   reviewUpdated,
-  SETTINGS_SERVICE,
-  type SettingsService,
-  SPCND_DB,
-  SpcndError,
-  type ReviewsService,
 } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
-import { defineSpcndPlugin, type TypedBus } from '@spacendigital/plugin-system';
+import { type TypedBus, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import type { ReviewStatus } from '@spacendigital/types';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 
@@ -107,7 +107,9 @@ export class DbReviewsService implements ReviewsService {
         .set({ status: status as ReviewStatus })
         .where(eq(s.reviews.id, reviewId));
       await this.syncRatingTx(tx, review.productId);
-      return (await tx.drizzle.select().from(s.reviews).where(eq(s.reviews.id, reviewId)))[0] as Review;
+      return (
+        await tx.drizzle.select().from(s.reviews).where(eq(s.reviews.id, reviewId))
+      )[0] as Review;
     });
     await bus.emit(reviewUpdated, updated);
   }

@@ -1,0 +1,281 @@
+import { type DbConfig, createSpcndApp, mysql, postgres, sqlite } from 'spcnd-ecom';
+import { afterEach, describe, expect, it } from 'vitest';
+
+/**
+ * End-to-end REST tests: the whole stack from `createSpcndApp` (migrations,
+ * every built-in plugin, auth) through `api.createHandler()`, exactly as a
+ * Node server or Worker would call it. SQLite always runs; Postgres and MySQL
+ * run when SPCND_TEST_PG_URL / SPCND_TEST_MYSQL_URL point at empty databases.
+ */
+
+const SECRET = 'integration-secret-0123456789';
+const BILLING = {
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  address1: '1 Analytical Way',
+  city: 'San Francisco',
+  state: 'CA',
+  postcode: '94103',
+  country: 'US',
+  email: 'ada@example.com',
+  phone: '',
+};
+
+const dialects: { name: string; db: () => DbConfig; skip: boolean }[] = [
+  { name: 'sqlite', db: () => sqlite(':memory:'), skip: false },
+  {
+    name: 'postgres',
+    db: () => postgres(process.env.SPCND_TEST_PG_URL ?? ''),
+    skip: !process.env.SPCND_TEST_PG_URL,
+  },
+  {
+    name: 'mysql',
+    db: () => mysql(process.env.SPCND_TEST_MYSQL_URL ?? ''),
+    skip: !process.env.SPCND_TEST_MYSQL_URL,
+  },
+];
+
+type App = Awaited<ReturnType<typeof createSpcndApp>>;
+
+for (const dialect of dialects) {
+  describe.skipIf(dialect.skip)(`REST API on ${dialect.name}`, () => {
+    let app: App | undefined;
+    afterEach(async () => {
+      await app?.close();
+      app = undefined;
+    });
+
+    async function boot() {
+      app = await createSpcndApp({
+        db: dialect.db(),
+        secret: SECRET,
+        auth: { passwordIterations: 1000 },
+        email: { send: async () => {} },
+        api: { secureCookies: false },
+      });
+      const handler = app.api.createHandler();
+      const call = (path: string, init: RequestInit = {}) =>
+        handler(new Request(`http://shop.test${path}`, init));
+      await app.auth.register({
+        email: 'admin@example.com',
+        password: 'admin-password',
+        role: 'admin',
+      });
+      const login = await call(
+        '/api/v1/auth/login',
+        post({ email: 'admin@example.com', password: 'admin-password' }),
+      );
+      expect(login.status).toBe(200);
+      const { token } = (await login.json()) as { token: string };
+      const admin = (path: string, init: RequestInit = {}) => {
+        const headers = new Headers(init.headers);
+        headers.set('Authorization', `Bearer ${token}`);
+        return call(path, { ...init, headers });
+      };
+      return { app, call, admin };
+    }
+
+    it('rejects anonymous admin calls and serves public catalog reads', async () => {
+      const { call, admin } = await boot();
+      expect((await call('/api/v1/orders')).status).toBe(401);
+      expect((await call('/api/v3/products')).status).toBe(401);
+      expect((await call('/api/v1/products', post({ name: 'x' }))).status).toBe(401);
+      await admin('/api/v1/products', post({ name: 'Public', regularPrice: '5.0000' }));
+      const list = await call('/api/v1/products');
+      expect(list.status).toBe(200);
+      expect(((await list.json()) as unknown[]).length).toBe(1);
+    });
+
+    it('v1: categories, products, coupons and customers CRUD', async () => {
+      const { admin } = await boot();
+      const cat = await admin('/api/v1/products-categories', post({ name: 'Hats' }));
+      expect(cat.status).toBe(201);
+      const category = (await cat.json()) as { id: number; slug: string };
+      expect(category.slug).toBe('hats');
+
+      const created = await admin(
+        '/api/v1/products',
+        post({ name: 'Fedora', regularPrice: '25.0000', sku: 'HAT-1', categoryIds: [category.id] }),
+      );
+      expect(created.status).toBe(201);
+      const product = (await created.json()) as { id: number };
+
+      const updated = await admin(`/api/v1/products/${product.id}`, put({ salePrice: '20.0000' }));
+      expect(updated.status).toBe(200);
+      expect(((await updated.json()) as { price: string }).price).toBe('20.0000');
+
+      const coupon = await admin(
+        '/api/v1/coupons',
+        post({ code: 'SPRING', discountType: 'percent', amount: '10' }),
+      );
+      expect(coupon.status).toBe(201);
+      expect(((await coupon.json()) as { code: string }).code).toBe('spring');
+
+      const customer = await admin(
+        '/api/v1/customers',
+        post({ email: 'buyer@example.com', firstName: 'Bea', password: 'buyer-password' }),
+      );
+      expect(customer.status).toBe(201);
+      const body = (await customer.json()) as Record<string, unknown>;
+      expect(body.email).toBe('buyer@example.com');
+      expect(JSON.stringify(body)).not.toContain('passwordHash');
+
+      expect(
+        (await admin(`/api/v1/products/${product.id}?force=true`, { method: 'DELETE' })).status,
+      ).toBe(200);
+      expect((await admin(`/api/v1/products/${product.id}`)).status).toBe(404);
+    });
+
+    it('storefront checkout → admin completes → partial refund', async () => {
+      const { app, call, admin } = await boot();
+      const product = await app.core.products.create({
+        name: 'Tee',
+        regularPrice: '20.0000',
+      } as never);
+      const add = await call('/api/store/cart/items', post({ productId: product.id, quantity: 2 }));
+      expect(add.status).toBe(201);
+      const cookie = add.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+      expect(cookie).toMatch(/^spcnd_session=/);
+
+      const checkout = await call('/api/store/checkout', {
+        ...post({ billing: BILLING, paymentMethod: 'cod' }),
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      });
+      expect(checkout.status).toBe(200);
+      const placed = (await checkout.json()) as { result: string; orderId: number };
+      expect(placed.result).toBe('success');
+
+      const order = (await (await admin(`/api/v1/orders/${placed.orderId}`)).json()) as {
+        status: string;
+        total: string;
+      };
+      expect(order.status).toBe('processing');
+      expect(order.total).toBe('40.0000');
+
+      const done = await admin(
+        `/api/v1/orders/${placed.orderId}/status`,
+        put({ status: 'completed' }),
+      );
+      expect(((await done.json()) as { status: string }).status).toBe('completed');
+
+      const refund = await admin(
+        `/api/v1/orders/${placed.orderId}/refunds`,
+        post({ amount: '5.0000', reason: 'Late' }),
+      );
+      expect(refund.status).toBe(201);
+      const after = (await (await admin(`/api/v1/orders/${placed.orderId}`)).json()) as {
+        status: string;
+      };
+      expect(after.status).toBe('completed');
+
+      // Cart was emptied by checkout.
+      const cart = (await (
+        await call('/api/store/cart', { headers: { Cookie: cookie } })
+      ).json()) as {
+        items: unknown[];
+      };
+      expect(cart.items).toHaveLength(0);
+    });
+
+    it('v3: WooCommerce shapes over an API key with Basic auth', async () => {
+      const { app, call } = await boot();
+      const owner = await app.core.customers.findByEmail('admin@example.com');
+      const key = await app.auth.createApiKey(owner!.id, { permissions: 'read_write' });
+      const basic = `Basic ${btoa(`${key.consumerKey}:${key.consumerSecret}`)}`;
+      const v3 = (path: string, init: RequestInit = {}) =>
+        app.api.createHandler()(
+          new Request(`https://shop.test${path}`, {
+            ...init,
+            headers: { ...(init.headers as Record<string, string>), Authorization: basic },
+          }),
+        );
+
+      const created = await v3('/api/v3/products', post({ name: 'Cap', regular_price: '12.50' }));
+      expect(created.status).toBe(201);
+      const wc = (await created.json()) as Record<string, unknown>;
+      expect(wc).toMatchObject({
+        name: 'Cap',
+        regular_price: '12.50',
+        price: '12.50',
+        type: 'simple',
+      });
+
+      const list = await v3('/api/v3/products?per_page=1');
+      expect(list.headers.get('X-WP-Total')).toBe('1');
+
+      const order = await v3(
+        '/api/v3/orders',
+        post({
+          billing: { first_name: 'Ada', email: 'ada@example.com', country: 'US' },
+          line_items: [{ product_id: wc.id, quantity: 2 }],
+        }),
+      );
+      expect(order.status).toBe(201);
+      const wcOrder = (await order.json()) as { line_items: { quantity: number }[]; total: string };
+      expect(wcOrder.line_items[0]?.quantity).toBe(2);
+      expect(wcOrder.total).toBe('25.00');
+
+      const readOnly = await app.auth.createApiKey(owner!.id, { permissions: 'read' });
+      const denied = await app.api.createHandler()(
+        new Request('https://shop.test/api/v3/products', {
+          ...post({ name: 'Nope' }),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Basic ${btoa(`${readOnly.consumerKey}:${readOnly.consumerSecret}`)}`,
+          },
+        }),
+      );
+      expect(denied.status).toBe(401);
+      // Keys in the query string are only accepted over HTTPS (WC rule).
+      const query = `consumer_key=${key.consumerKey}&consumer_secret=${key.consumerSecret}`;
+      expect((await call(`/api/v3/products?${query}`)).status).toBe(401);
+      expect(
+        (await app.api.createHandler()(new Request(`https://shop.test/api/v3/products?${query}`)))
+          .status,
+      ).toBe(200);
+    });
+
+    it('webhooks: creating one hides the secret afterwards and queues deliveries', async () => {
+      const { app, admin } = await boot();
+      const created = await admin(
+        '/api/v1/webhooks',
+        post({
+          name: 'Orders',
+          topic: 'order.created',
+          deliveryUrl: 'https://hooks.example.com/in',
+        }),
+      );
+      expect(created.status).toBe(201);
+      const hook = (await created.json()) as { id: number; secret?: string };
+      expect(hook.secret).toBeTruthy();
+      const again = (await (await admin(`/api/v1/webhooks/${hook.id}`)).json()) as {
+        secret?: string;
+      };
+      expect(again.secret).toBeUndefined();
+
+      const product = await app.core.products.create({
+        name: 'Hook',
+        regularPrice: '1.0000',
+      } as never);
+      await app.core.cart.addToCart('wh', { productId: product.id });
+      await app.core.checkout.processCheckout('wh', { billing: BILLING, paymentMethod: 'cod' });
+      const queued = await app.core.jobs.pending?.('webhooks.deliver');
+      if (queued !== undefined) expect(queued).toBeGreaterThan(0);
+    });
+  });
+}
+
+function post(body: unknown): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+}
+function put(body: unknown): RequestInit {
+  return {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+}

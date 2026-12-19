@@ -1,4 +1,4 @@
-import { createSpcndCore, EMAIL_TRANSPORT, type SpcndCore } from '@spacendigital/core';
+import { EMAIL_TRANSPORT, type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import EmailPlugin, { EMAIL_TEMPLATES } from '../src/index.js';

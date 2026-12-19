@@ -130,7 +130,9 @@ export class DownloadService {
   async revokeForOrder(orderId: number): Promise<void> {
     const { db } = this.deps;
     const s = db.schema;
-    await db.drizzle.delete(s.downloadPermissions).where(eq(s.downloadPermissions.orderId, orderId));
+    await db.drizzle
+      .delete(s.downloadPermissions)
+      .where(eq(s.downloadPermissions.orderId, orderId));
   }
 
   /**
@@ -142,7 +144,7 @@ export class DownloadService {
     orderKey: string;
     email: string;
   }): Promise<{ permission: DownloadPermission; delivery: DownloadDelivery }> {
-    const { db, bus, settings } = this.deps;
+    const { db, bus } = this.deps;
     const s = db.schema;
     const rows = await db.drizzle
       .select()
@@ -157,7 +159,10 @@ export class DownloadService {
     const permission = rows[0];
     if (!permission) throw new NotFoundError('Download', input.downloadId);
     if (permission.downloadsRemaining !== null && permission.downloadsRemaining <= 0) {
-      throw new SpcndError('Sorry, you have reached your download limit.', 'download_limit_reached');
+      throw new SpcndError(
+        'Sorry, you have reached your download limit.',
+        'download_limit_reached',
+      );
     }
     if (permission.accessExpires && new Date(permission.accessExpires).getTime() < Date.now()) {
       throw new SpcndError('Sorry, this download has expired.', 'download_expired');

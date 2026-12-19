@@ -2,9 +2,13 @@ import { Money, roundHalfAwayFromZero } from '@spacendigital/types';
 import type { Coupon } from '../entities.js';
 
 /**
- * Port of WC_Discounts (woocommerce_comprehensive_report.md §9). Pure integer
- * arithmetic in 4-decimal minor units — the same "cents at rounding precision"
- * space WC uses (price decimals + 2).
+ * Port of WC_Discounts (woocommerce_comprehensive_report.md §9).
+ *
+ * WC does this math in "cents": prices × 10^price_decimals, kept at rounding
+ * precision (wc_add_number_precision), with floors and the remainder drip
+ * working on whole cents. Inputs/outputs here are spcnd minor units (1/10000);
+ * internally every amount is divided by 10^(4 − price_decimals) so the floor
+ * and one-cent remainder steps land on real cents, exactly like WC.
  */
 
 /** A cart/order line normalized for discount math (§9.2). */
@@ -76,7 +80,10 @@ export function isValidForProduct(coupon: EngineCoupon, item: DiscountableItem):
     if (item.categoryIds.some((c) => coupon.productCategories.includes(c))) valid = true;
   }
   if (coupon.productIds.length === 0 && coupon.productCategories.length === 0) valid = true;
-  if (coupon.excludedProductIds.length > 0 && ids.some((id) => coupon.excludedProductIds.includes(id))) {
+  if (
+    coupon.excludedProductIds.length > 0 &&
+    ids.some((id) => coupon.excludedProductIds.includes(id))
+  ) {
     valid = false;
   }
   if (
@@ -92,6 +99,8 @@ export function isValidForProduct(coupon: EngineCoupon, item: DiscountableItem):
 export interface DiscountsOptions {
   /** `calc_discounts_sequentially` — each coupon sees already-discounted prices (§9.9). */
   sequential: boolean;
+  /** `price_num_decimals` (default 2): sets the size of a "cent". */
+  priceDecimals?: number;
   /** Bridge for the `coupon.apply_quantity` filter (must be sync). */
   applyQuantityFilter?: (quantity: number, item: DiscountableItem, coupon: EngineCoupon) => number;
   /** Handler for custom (plugin) discount types; returns discount minor units per item. */
@@ -106,18 +115,32 @@ export interface DiscountsOptions {
 export class Discounts {
   /** Items sorted by price DESC for fair distribution (§9.2). */
   private readonly items: DiscountableItem[];
-  /** coupon code → item key → discount in minor units. */
+  /** coupon code → item key → discount in cents (see class doc). */
   private readonly discounts = new Map<string, Map<string, number>>();
+  /** Minor units per cent: 10^(4 − price decimals). */
+  private readonly unit: number;
 
   constructor(
     items: DiscountableItem[],
     private readonly opts: DiscountsOptions,
   ) {
-    this.items = [...items].sort((a, b) => b.priceMinor - a.priceMinor);
+    this.unit = 10 ** (4 - Math.min(4, Math.max(0, opts.priceDecimals ?? 2)));
+    this.items = items
+      .map((item) => ({ ...item, priceMinor: item.priceMinor / this.unit }))
+      .sort((a, b) => b.priceMinor - a.priceMinor);
   }
 
-  /** Remaining price for an item after all discounts applied so far. */
-  getDiscountedPrice(item: DiscountableItem): number {
+  private toMinor(cents: number): number {
+    return Math.round(cents * this.unit);
+  }
+
+  /** Remaining price (minor units) for an item after all discounts so far. */
+  getDiscountedPrice(item: Pick<DiscountableItem, 'key'>): number {
+    const internal = this.items.find((i) => i.key === item.key);
+    return internal ? this.toMinor(this.discounted(internal)) : 0;
+  }
+
+  private discounted(item: DiscountableItem): number {
     let price = item.priceMinor;
     for (const byItem of this.discounts.values()) {
       price -= byItem.get(item.key) ?? 0;
@@ -127,7 +150,11 @@ export class Discounts {
 
   /** `array[coupon_code][item_key] => minor units` (§9.1). */
   getDiscountsByCoupon(): Map<string, Map<string, number>> {
-    return this.discounts;
+    const out = new Map<string, Map<string, number>>();
+    for (const [code, byItem] of this.discounts) {
+      out.set(code, new Map([...byItem].map(([k, v]) => [k, this.toMinor(v)])));
+    }
+    return out;
   }
 
   /** Total discount per coupon code, minor units. */
@@ -136,7 +163,7 @@ export class Discounts {
     for (const [code, byItem] of this.discounts) {
       let sum = 0;
       for (const v of byItem.values()) sum += v;
-      totals.set(code, sum);
+      totals.set(code, this.toMinor(sum));
     }
     return totals;
   }
@@ -147,7 +174,7 @@ export class Discounts {
     for (const byItem of this.discounts.values()) {
       for (const [key, v] of byItem) totals.set(key, (totals.get(key) ?? 0) + v);
     }
-    return totals;
+    return new Map([...totals].map(([k, v]) => [k, this.toMinor(v)]));
   }
 
   totalDiscount(): number {
@@ -156,26 +183,32 @@ export class Discounts {
     return sum;
   }
 
-  /** WC_Discounts::apply_coupon (§9.3). Validation happens before this call. */
+  /** WC_Discounts::apply_coupon (§9.3). Validation happens before this call. Returns minor units. */
   applyCoupon(coupon: EngineCoupon): number {
     if (!this.discounts.has(coupon.code)) this.discounts.set(coupon.code, new Map());
-    const itemsToApply = this.getItemsToApply(coupon);
+    const scaled: EngineCoupon = { ...coupon, amountMinor: coupon.amountMinor / this.unit };
+    const itemsToApply = this.getItemsToApply(scaled);
+    let cents: number;
     switch (coupon.discountType) {
       case 'percent':
-        return this.applyPercent(coupon, itemsToApply);
+        cents = this.applyPercent(scaled, itemsToApply);
+        break;
       case 'fixed_product':
-        return this.applyFixedProduct(coupon, itemsToApply);
+        cents = this.applyFixedProduct(scaled, itemsToApply);
+        break;
       case 'fixed_cart':
-        return this.applyFixedCart(coupon, itemsToApply);
+        cents = this.applyFixedCart(scaled, itemsToApply);
+        break;
       default:
-        return this.applyCustom(coupon, itemsToApply);
+        cents = this.applyCustom(scaled, itemsToApply);
     }
+    return this.toMinor(cents);
   }
 
   /** WC get_items_to_apply: drop zero-priced lines and product-invalid lines. */
   private getItemsToApply(coupon: EngineCoupon): DiscountableItem[] {
     return this.items.filter((item) => {
-      if (this.getDiscountedPrice(item) === 0 || item.priceMinor <= 0) return false;
+      if (this.discounted(item) === 0 || item.priceMinor <= 0) return false;
       if (!isValidForProduct(coupon, item) && !isCartCouponType(coupon.discountType)) return false;
       return true;
     });
@@ -187,7 +220,11 @@ export class Discounts {
     this.discounts.set(code, byItem);
   }
 
-  private applyQuantity(item: DiscountableItem, coupon: EngineCoupon, appliedCount: number): number {
+  private applyQuantity(
+    item: DiscountableItem,
+    coupon: EngineCoupon,
+    appliedCount: number,
+  ): number {
     const limit = coupon.limitUsageToXItems;
     let quantity =
       limit !== null && limit - appliedCount < item.quantity
@@ -205,7 +242,7 @@ export class Discounts {
     let cartTotal = 0;
     let appliedCount = 0;
     for (const item of itemsToApply) {
-      const discountedPrice = this.getDiscountedPrice(item);
+      const discountedPrice = this.discounted(item);
       let priceToDiscount = this.opts.sequential
         ? discountedPrice
         : roundHalfAwayFromZero(item.priceMinor);
@@ -237,7 +274,7 @@ export class Discounts {
     let totalDiscount = 0;
     let appliedCount = 0;
     for (const item of itemsToApply) {
-      const discountedPrice = this.getDiscountedPrice(item);
+      const discountedPrice = this.discounted(item);
       let discount: number;
       if (coupon.limitUsageToXItems !== null && amountOverride === undefined) {
         const applyQuantity = this.applyQuantity(item, coupon, appliedCount);
@@ -263,7 +300,7 @@ export class Discounts {
   ): number {
     let totalDiscount = 0;
     const amount = amountOverride ?? coupon.amountMinor;
-    const applicable = itemsToApply.filter((item) => this.getDiscountedPrice(item) > 0);
+    const applicable = itemsToApply.filter((item) => this.discounted(item) > 0);
     const itemCount = applicable.reduce((sum, item) => sum + item.quantity, 0);
     if (itemCount === 0) return 0;
     const perItemDiscount = Math.floor(amount / itemCount);
@@ -288,7 +325,7 @@ export class Discounts {
     let totalDiscount = 0;
     outer: for (const item of itemsToApply) {
       for (let i = 0; i < item.quantity; i++) {
-        const discountedPrice = this.getDiscountedPrice(item);
+        const discountedPrice = this.discounted(item);
         const discount = Math.min(discountedPrice, 1);
         this.addDiscount(coupon.code, item.key, discount);
         totalDiscount += discount;
@@ -304,13 +341,19 @@ export class Discounts {
     let totalDiscount = 0;
     let appliedCount = 0;
     for (const item of itemsToApply) {
-      const discountedPrice = this.getDiscountedPrice(item);
+      const discountedPrice = this.discounted(item);
       const priceToDiscount = this.opts.sequential
         ? discountedPrice
         : roundHalfAwayFromZero(item.priceMinor);
       const applyQuantity = this.applyQuantity(item, coupon, appliedCount);
       appliedCount += applyQuantity;
-      const raw = this.opts.customDiscount(coupon, item, discountedPrice, priceToDiscount);
+      const raw =
+        this.opts.customDiscount(
+          { ...coupon, amountMinor: this.toMinor(coupon.amountMinor) },
+          { ...item, priceMinor: this.toMinor(item.priceMinor) },
+          this.toMinor(discountedPrice),
+          this.toMinor(priceToDiscount),
+        ) / this.unit;
       const discount = roundHalfAwayFromZero(Math.min(discountedPrice, raw));
       totalDiscount += discount;
       this.addDiscount(coupon.code, item.key, discount);

@@ -1,14 +1,35 @@
 import AnalyticsPlugin from '@spacendigital/analytics';
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
+import { AUTH_SERVICE, createAuthPlugin } from '@spacendigital/auth';
+import { createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import { createApi } from '../src/index.js';
 
+const SECRET = 'api-test-secret-0123456789';
+
+/**
+ * App with auth wired; `app.request` sends an admin bearer token, `raw` sends
+ * nothing (storefront / public calls).
+ */
 async function createApp() {
   const db = await sqlite(':memory:').connect();
   await migrate(db);
-  const core = await createSpcndCore({ db, plugins: [AnalyticsPlugin] });
-  return { core, app: createApi(core) };
+  const core = await createSpcndCore({
+    db,
+    plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 })],
+  });
+  const raw = createApi(core, { secret: SECRET, secureCookies: false });
+  const auth = core.container.resolve(AUTH_SERVICE);
+  await auth.register({ email: 'admin@example.com', password: 'admin-password', role: 'admin' });
+  const { token } = await auth.login('admin@example.com', 'admin-password');
+  const app = {
+    request(path: string, init: RequestInit = {}) {
+      const headers = new Headers(init.headers);
+      if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+      return raw.request(path, { ...init, headers });
+    },
+  };
+  return { core, app, raw, auth };
 }
 
 const json = (body: unknown): RequestInit => ({
@@ -92,7 +113,10 @@ describe('api', () => {
     const product = await core.products.create({ name: 'Cart item', regularPrice: '10.0000' });
     await core.coupons.create({ code: 'ten', discountType: 'percent', amount: '10.0000' });
 
-    const add = await app.request('/api/store/cart/items', json({ productId: product.id, quantity: 3 }));
+    const add = await app.request(
+      '/api/store/cart/items',
+      json({ productId: product.id, quantity: 3 }),
+    );
     expect(add.status).toBe(201);
     const cookie = cookieOf(add);
     expect(cookie).toMatch(/^spcnd_session=/);
@@ -150,9 +174,7 @@ describe('api', () => {
     expect(await gateways.json()).toEqual([]);
 
     const status = await app.request('/api/v1/system_status');
-    expect(((await status.json()) as { security: { pending: string[] } }).security.pending).toContain(
-      'S4 auth',
-    );
+    expect(((await status.json()) as { security: { auth: string } }).security.auth).toBe('enabled');
     await core.close();
   });
 
@@ -164,7 +186,10 @@ describe('api', () => {
       body: JSON.stringify({ currency: 'EUR' }),
     });
     expect(await core.settings.getString('currency')).toBe('EUR');
-    const countries = (await (await app.request('/api/v1/data/countries')).json()) as Record<string, string>;
+    const countries = (await (await app.request('/api/v1/data/countries')).json()) as Record<
+      string,
+      string
+    >;
     expect(countries.US).toBeDefined();
     await core.close();
   });

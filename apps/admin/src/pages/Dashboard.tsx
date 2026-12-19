@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { api, type RevenueReport } from '../api.js';
+import { type RevenueReport, api } from '../api.js';
 
 interface Leaderboards {
   products: { productId: number; name: string; itemsSold: number; netRevenueMinor: number }[];

@@ -25,7 +25,10 @@ class PostgresDb implements SpcndDb {
     await this.pool.query(sqlScript);
   }
 
-  async queryRaw<T = Record<string, unknown>>(sqlText: string, params: unknown[] = []): Promise<T[]> {
+  async queryRaw<T = Record<string, unknown>>(
+    sqlText: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     const result = await this.pool.query(sqlText, params);
     return result.rows as T[];
   }

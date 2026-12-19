@@ -73,7 +73,10 @@ export class SettingsService {
     switch (kind) {
       case 'boolean': {
         const v = value === true || value === 'yes' || value === '1' || value === 1;
-        const existing = await d.select().from(s.settingsBoolean).where(eq(s.settingsBoolean.key, key));
+        const existing = await d
+          .select()
+          .from(s.settingsBoolean)
+          .where(eq(s.settingsBoolean.key, key));
         if (existing.length > 0) {
           await d.update(s.settingsBoolean).set({ value: v }).where(eq(s.settingsBoolean.key, key));
         } else {
@@ -84,7 +87,10 @@ export class SettingsService {
       }
       case 'integer': {
         const v = Math.trunc(Number(value)) || 0;
-        const existing = await d.select().from(s.settingsInteger).where(eq(s.settingsInteger.key, key));
+        const existing = await d
+          .select()
+          .from(s.settingsInteger)
+          .where(eq(s.settingsInteger.key, key));
         if (existing.length > 0) {
           await d.update(s.settingsInteger).set({ value: v }).where(eq(s.settingsInteger.key, key));
         } else {
@@ -105,7 +111,10 @@ export class SettingsService {
       }
       case 'string': {
         const v = String(value ?? '');
-        const existing = await d.select().from(s.settingsString).where(eq(s.settingsString.key, key));
+        const existing = await d
+          .select()
+          .from(s.settingsString)
+          .where(eq(s.settingsString.key, key));
         if (existing.length > 0) {
           await d.update(s.settingsString).set({ value: v }).where(eq(s.settingsString.key, key));
         } else {
@@ -116,7 +125,10 @@ export class SettingsService {
       }
       case 'general': {
         const v = typeof value === 'string' ? value : JSON.stringify(value);
-        const existing = await d.select().from(s.settingsGeneral).where(eq(s.settingsGeneral.key, key));
+        const existing = await d
+          .select()
+          .from(s.settingsGeneral)
+          .where(eq(s.settingsGeneral.key, key));
         if (existing.length > 0) {
           await d.update(s.settingsGeneral).set({ value: v }).where(eq(s.settingsGeneral.key, key));
         } else {
@@ -129,7 +141,12 @@ export class SettingsService {
   }
 
   /** Shop base location from the default_country `COUNTRY[:STATE]` setting. */
-  async baseLocation(): Promise<{ country: string; state: string; postcode: string; city: string }> {
+  async baseLocation(): Promise<{
+    country: string;
+    state: string;
+    postcode: string;
+    city: string;
+  }> {
     const raw = await this.getString('default_country');
     const [country = '', state = ''] = raw.split(':');
     return {

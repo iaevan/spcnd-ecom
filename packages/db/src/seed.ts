@@ -115,7 +115,9 @@ export async function runSeed(db: SpcndDb, seed: SeedData, opts: SeedOptions = {
       let passwordHash = user.passwordHash;
       if (!passwordHash && user.password) {
         if (!opts.hashPassword) {
-          throw new Error(`Seed user ${user.email} has a plaintext password but no hashPassword was provided`);
+          throw new Error(
+            `Seed user ${user.email} has a plaintext password but no hashPassword was provided`,
+          );
         }
         passwordHash = await opts.hashPassword(user.password);
       }
@@ -384,9 +386,7 @@ export async function runSeed(db: SpcndDb, seed: SeedData, opts: SeedOptions = {
         .from(s.shippingZones)
         .where(eq(s.shippingZones.zoneName, zone.name));
       if (existing.length > 0) continue;
-      await d
-        .insert(s.shippingZones)
-        .values({ zoneName: zone.name, zoneOrder: zone.order ?? 0 });
+      await d.insert(s.shippingZones).values({ zoneName: zone.name, zoneOrder: zone.order ?? 0 });
       const zrow = await d
         .select()
         .from(s.shippingZones)

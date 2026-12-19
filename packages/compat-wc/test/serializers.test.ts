@@ -8,7 +8,7 @@ import {
   serializeProduct,
   serializeReview,
 } from '../src/serializers.js';
-import { createTestCore, US_BILLING } from './helpers.js';
+import { US_BILLING, createTestCore } from './helpers.js';
 
 const ctx: SerializerContext = { storeUrl: 'https://shop.test', currency: 'USD', decimals: 2 };
 
@@ -16,9 +16,13 @@ describe('WC v3 serializers', () => {
   it('serializes products with string prices, nested dimensions, categories', async () => {
     const core = await createTestCore();
     const s = core.db.schema;
-    await core.db.drizzle
-      .insert(s.productCategories)
-      .values({ name: 'Hats', slug: 'hats', description: '', displayType: 'default', sortOrder: 0 });
+    await core.db.drizzle.insert(s.productCategories).values({
+      name: 'Hats',
+      slug: 'hats',
+      description: '',
+      displayType: 'default',
+      sortOrder: 0,
+    });
     const cat = (await core.db.drizzle.select().from(s.productCategories))[0]!;
     const product = await core.products.create({
       name: 'Fedora',
@@ -69,11 +73,7 @@ describe('WC v3 serializers', () => {
       paymentMethod: 'cod',
     });
 
-    const json = serializeOrder(
-      result.order,
-      await loadOrderRelations(core, result.order),
-      ctx,
-    );
+    const json = serializeOrder(result.order, await loadOrderRelations(core, result.order), ctx);
     expect(json).toMatchObject({
       number: String(result.orderId),
       status: 'processing',

@@ -164,7 +164,22 @@ export const CURRENCIES: Record<string, { name: string; symbol: string }> = {
 };
 
 /** Currencies with zero decimal places. */
-export const ZERO_DECIMAL_CURRENCIES = ['JPY', 'KRW', 'VND', 'ISK', 'HUF', 'TWD', 'CLP', 'PYG', 'RWF', 'UGX', 'VUV', 'XAF', 'XOF', 'XPF'];
+export const ZERO_DECIMAL_CURRENCIES = [
+  'JPY',
+  'KRW',
+  'VND',
+  'ISK',
+  'HUF',
+  'TWD',
+  'CLP',
+  'PYG',
+  'RWF',
+  'UGX',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+];
 
 export function currencySymbol(code: string): string {
   return CURRENCIES[code]?.symbol ?? code;

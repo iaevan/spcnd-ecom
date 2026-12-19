@@ -1,4 +1,4 @@
-import { createSpcndCore, PAYMENT_SERVICE, type SpcndCore } from '@spacendigital/core';
+import { PAYMENT_SERVICE, type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import PaymentsPlugin from '../src/index.js';
@@ -9,7 +9,7 @@ async function createCore(): Promise<SpcndCore> {
   return createSpcndCore({ db, plugins: [PaymentsPlugin] });
 }
 
-describe('BuiltinPaymentService', () => {
+describe('offline gateways', () => {
   it('lists enabled gateways (COD by default) and honors config', async () => {
     const core = await createCore();
     const payments = core.container.resolve(PAYMENT_SERVICE);
@@ -42,7 +42,7 @@ describe('BuiltinPaymentService', () => {
     await core.close();
   });
 
-  it('refuses third-party gateways (S5) and unknown/disabled ids', async () => {
+  it('refuses unregistered and unknown gateways', async () => {
     const core = await createCore();
     const payments = core.container.resolve(PAYMENT_SERVICE);
     const order = await core.orders.create({});

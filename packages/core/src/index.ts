@@ -12,10 +12,8 @@ export * from './services/interfaces.js';
 export * from './settings/defaults.js';
 export * from './settings/service.js';
 
-// i18n: countries + currencies only for now; the i18n barrel (states,
-// address formats, country locale) lands with SECURITY_WORK item S8.
-export * from './i18n/countries.js';
-export * from './i18n/currencies.js';
+// i18n: countries, currencies, states, address formats, country locale.
+export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
 export * from './customers/customer-service.js';
@@ -26,6 +24,7 @@ export * from './cart/cart-service.js';
 export * from './checkout/checkout-service.js';
 export * from './orders/order-service.js';
 export * from './sessions/session-service.js';
+export * from './webhooks/webhook-service.js';
 export * from './media/media-service.js';
 export * from './downloads/download-service.js';
 export * from './queue/memory-queue.js';

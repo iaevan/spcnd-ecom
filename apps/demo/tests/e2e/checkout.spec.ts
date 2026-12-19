@@ -39,9 +39,16 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   const orderId = Number(orderNumber.replace('#', ''));
   expect(orderId).toBeGreaterThan(0);
 
-  // The order is visible through the admin API, paid via the no-payment
-  // COD path (processing) with the coupon discount applied.
-  const response = await request.get(`/api/v1/orders/${orderId}`);
+  // The order is visible through the admin API (staff bearer token), placed
+  // with COD (processing) and the coupon discount applied.
+  const login = await request.post('/api/v1/auth/login', {
+    data: { email: 'admin@spcnd.test', password: 'e2e-admin-password' },
+  });
+  expect(login.ok()).toBeTruthy();
+  const { token } = (await login.json()) as { token: string };
+  const headers = { Authorization: `Bearer ${token}` };
+  expect((await request.get(`/api/v1/orders/${orderId}`)).status()).toBe(401);
+  const response = await request.get(`/api/v1/orders/${orderId}`, { headers });
   expect(response.ok()).toBeTruthy();
   const order = (await response.json()) as {
     status: string;
@@ -53,14 +60,44 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   expect(order.items.some((i) => i.type === 'coupon' && i.name === 'welcome10')).toBeTruthy();
 
   // Analytics + reports picked it up.
-  const revenue = await request.get('/api/v1/reports/revenue');
+  const revenue = await request.get('/api/v1/reports/revenue', { headers });
   const report = (await revenue.json()) as { ordersCount: number };
   expect(report.ordersCount).toBeGreaterThan(0);
 });
 
 test('admin SPA is served at /spcnd-admin when built', async ({ request }) => {
   const response = await request.get('/spcnd-admin/');
-  // 200 with the SPA shell when apps/admin/dist exists; the page itself
-  // renders the S4/S7-blocked login client-side.
+  // 200 with the SPA shell when apps/admin/dist exists.
   expect([200, 404]).toContain(response.status());
+});
+
+test('shopper registers, sees the account page and logs out', async ({ page }) => {
+  const email = `shopper-${Date.now()}@example.com`;
+  await page.goto('/register');
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill('shopper-password');
+  await page.getByRole('button', { name: 'Register' }).click();
+  await page.waitForURL('**/my-account');
+  await expect(page.locator('#account-email')).toHaveText(email);
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.waitForURL('**/shop');
+
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill(email);
+  await page.getByTestId('login-password').fill('wrong-password');
+  await page.getByTestId('login-submit').click();
+  await expect(page.locator('#login-error')).toBeVisible();
+  await page.getByTestId('login-password').fill('shopper-password');
+  await page.getByTestId('login-submit').click();
+  await page.waitForURL('**/my-account');
+});
+
+test('admin SPA login reaches the dashboard', async ({ page }) => {
+  const shell = await page.request.get('/spcnd-admin/');
+  test.skip(shell.status() !== 200, 'admin bundle not built');
+  await page.goto('/spcnd-admin/');
+  await page.getByLabel('Email').fill('admin@spcnd.test');
+  await page.getByLabel('Password').fill('e2e-admin-password');
+  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
 });

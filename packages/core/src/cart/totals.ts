@@ -57,6 +57,11 @@ export interface TotalsConfig {
   shippingTaxClass: string;
   /** Customer is VAT-exempt: no taxes on anything (§11.2 step 3). */
   vatExempt?: boolean;
+  /**
+   * `price_num_decimals` (default 2). WC rounds line taxes, tax totals and
+   * the grand total to whole cents of this precision.
+   */
+  priceDecimals?: number;
 }
 
 export interface TotalsInput {
@@ -143,18 +148,22 @@ export class TotalsEngine {
       return rates;
     };
 
+    // WC rounds to whole "cents" (10^price_decimals), not to minor units.
+    const unit = 10 ** (4 - Math.min(4, Math.max(0, config.priceDecimals ?? 2)));
+    const roundCents = (value: number): number => roundHalfAwayFromZero(value / unit) * unit;
+
     // Round a per-rate tax map: per line unless round_at_subtotal (§11.6).
     const roundLine = (taxes: Map<number, number>): Record<string, number> => {
       const out: Record<string, number> = {};
       for (const [rateId, amount] of taxes) {
-        out[String(rateId)] = config.roundAtSubtotal ? amount : roundHalfAwayFromZero(amount);
+        out[String(rateId)] = config.roundAtSubtotal ? amount : roundCents(amount);
       }
       return out;
     };
     const sumTaxes = (taxes: Record<string, number>): number => {
       let sum = 0;
       for (const v of Object.values(taxes)) sum += v;
-      return config.roundAtSubtotal ? sum : roundHalfAwayFromZero(sum);
+      return config.roundAtSubtotal ? sum : roundCents(sum);
     };
 
     // --- 1. Item subtotals (before discounts) ------------------------------
@@ -172,6 +181,7 @@ export class TotalsEngine {
     // --- 2. Discounts ------------------------------------------------------
     const discounts = new Discounts(discountItems, {
       sequential: config.sequentialDiscounts,
+      priceDecimals: config.priceDecimals,
       ...input.discountsOptions,
     });
     for (const coupon of input.coupons) discounts.applyCoupon(coupon);
@@ -231,7 +241,7 @@ export class TotalsEngine {
         const taxes = this.calcTax(rates, amount, config.pricesIncludeTax);
         let taxSum = 0;
         for (const v of taxes.values()) taxSum += v;
-        taxSum = roundHalfAwayFromZero(taxSum);
+        taxSum = roundCents(taxSum);
         if (config.pricesIncludeTax) {
           discountMinor += amount - taxSum;
         } else {
@@ -244,8 +254,7 @@ export class TotalsEngine {
 
     // --- 5. Shipping -------------------------------------------------------
     // 'inherit' means "tax shipping like the first taxable item" (§11.2).
-    const inheritClass =
-      input.items.find((i) => i.taxable)?.taxClass ?? '';
+    const inheritClass = input.items.find((i) => i.taxable)?.taxClass ?? '';
     const shippingTaxClass =
       config.shippingTaxClass === 'inherit' ? inheritClass : config.shippingTaxClass;
     const shipping: ComputedShippingTotals[] = [];
@@ -298,22 +307,22 @@ export class TotalsEngine {
 
     // --- 7. Aggregate + grand total (§11.5) --------------------------------
     for (const key of Object.keys(cartTaxesByRate)) {
-      cartTaxesByRate[key] = roundHalfAwayFromZero(cartTaxesByRate[key] ?? 0);
+      cartTaxesByRate[key] = roundCents(cartTaxesByRate[key] ?? 0);
     }
     for (const key of Object.keys(shippingTaxesByRate)) {
-      shippingTaxesByRate[key] = roundHalfAwayFromZero(shippingTaxesByRate[key] ?? 0);
+      shippingTaxesByRate[key] = roundCents(shippingTaxesByRate[key] ?? 0);
     }
-    subtotalTaxMinor = roundHalfAwayFromZero(subtotalTaxMinor);
-    itemsTaxMinor = roundHalfAwayFromZero(itemsTaxMinor);
-    feeTaxMinor = roundHalfAwayFromZero(feeTaxMinor);
-    shippingTaxMinor = roundHalfAwayFromZero(shippingTaxMinor);
+    subtotalTaxMinor = roundCents(subtotalTaxMinor);
+    itemsTaxMinor = roundCents(itemsTaxMinor);
+    feeTaxMinor = roundCents(feeTaxMinor);
+    shippingTaxMinor = roundCents(shippingTaxMinor);
 
     const cartTaxMinor = itemsTaxMinor + feeTaxMinor;
-    const discountTotalMinor = roundHalfAwayFromZero(subtotalMinor - itemsTotalMinor);
-    const discountTaxMinor = roundHalfAwayFromZero(subtotalTaxMinor - itemsTaxMinor);
+    const discountTotalMinor = roundCents(subtotalMinor - itemsTotalMinor);
+    const discountTaxMinor = roundCents(subtotalTaxMinor - itemsTaxMinor);
     const totalMinor = Math.max(
       0,
-      roundHalfAwayFromZero(
+      roundCents(
         itemsTotalMinor + feeTotalMinor + shippingTotalMinor + cartTaxMinor + shippingTaxMinor,
       ),
     );

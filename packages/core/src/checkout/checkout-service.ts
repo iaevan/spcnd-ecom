@@ -1,11 +1,11 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
-import type { Address } from '@spacendigital/types';
+import { type Address, Money } from '@spacendigital/types';
 import type { CalculatedCart, CartService } from '../cart/cart-service.js';
+import type { CouponService } from '../coupons/coupon-service.js';
 import type { CustomerService } from '../customers/customer-service.js';
 import type { Customer, Order } from '../entities.js';
 import { CheckoutError } from '../errors.js';
-import type { CouponService } from '../coupons/coupon-service.js';
 import {
   checkoutAfterValidation,
   checkoutBeforeProcess,
@@ -23,11 +23,13 @@ import {
   filterCheckoutRegistrationRequired,
   filterPaymentSuccessfulResult,
 } from '../events.js';
-import { COUNTRIES, COUNTRIES_WITHOUT_POSTCODE } from '../i18n/countries.js';
+import { COUNTRIES } from '../i18n/countries.js';
+import { type AddressField, getAddressFields } from '../i18n/country-locale.js';
+import { isValidPostcode } from '../i18n/postcodes.js';
+import { getStates, normalizeState } from '../i18n/states.js';
 import type { OrderService } from '../orders/order-service.js';
-import type { SessionStore, TaxLocation } from '../services/interfaces.js';
+import type { PaymentService, SessionStore, TaxLocation } from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
-import { normalizePostcode } from '../utils.js';
 
 /** Posted checkout data (WC get_posted_data shape, camel-cased). */
 export interface CheckoutData {
@@ -38,6 +40,12 @@ export interface CheckoutData {
   shippingRateId?: string;
   customerNote?: string;
   createAccount?: boolean;
+  /** Saved payment method (payment_tokens id) to charge. */
+  paymentTokenId?: number;
+  /** Save the payment method used for future purchases. */
+  savePaymentMethod?: boolean;
+  /** Gateway-specific posted fields (e.g. Stripe payment method id). */
+  paymentFields?: Record<string, unknown>;
   termsAccepted?: boolean;
   customerIpAddress?: string;
   customerUserAgent?: string;
@@ -50,6 +58,14 @@ export interface CheckoutResult {
   orderKey: string;
   order: Order;
   redirect: string;
+  /**
+   * Off-site payment step returned by the gateway (e.g. a PayPal approval
+   * URL or Stripe client secret page); send the shopper here instead of
+   * `redirect` when set.
+   */
+  paymentRedirect?: string;
+  /** Gateway data the client needs to finish payment (e.g. Stripe client secret). */
+  paymentData?: Record<string, unknown>;
   /** Coupons dropped during final calculation (no longer valid). */
   removedCoupons: string[];
 }
@@ -63,6 +79,8 @@ interface Deps {
   orders: OrderService;
   customers: CustomerService;
   coupons: CouponService;
+  /** Resolved from the container after plugin setup (PaymentsPlugin). */
+  payments?: PaymentService;
 }
 
 const AWAITING_SUFFIX = ':order_awaiting_payment';
@@ -72,10 +90,9 @@ const AWAITING_SUFFIX = ':order_awaiting_payment';
  * customer processing, order creation from the calculated cart with
  * cart-hash resume, and order finalization.
  *
- * TODO:security-blocked — see docs/SECURITY_WORK.md item S5: third-party
- * payment-gateway processing is not called here. Every checkout currently
- * takes the no-payment path (payment_complete immediately), which matches
- * configuration-only gateways like COD for the v1 demo.
+ * Orders that need payment go to the PaymentService gateway chosen at
+ * checkout (offline gateways, Stripe, PayPal, …); free orders and checkouts
+ * without a PaymentService finalize through the no-payment path.
  */
 export class CheckoutService {
   constructor(private readonly deps: Deps) {}
@@ -174,7 +191,10 @@ export class CheckoutService {
         pricesIncludeTax: await this.deps.settings.getBool('prices_include_tax'),
       });
       await bus.emit(checkoutCreateOrder, { order, data: data as Record<string, unknown> });
-      await bus.emit(checkoutUpdateOrderMeta, { orderId: order.id, data: data as Record<string, unknown> });
+      await bus.emit(checkoutUpdateOrderMeta, {
+        orderId: order.id,
+        data: data as Record<string, unknown>,
+      });
       await bus.emit(checkoutOrderCreated, order);
     } catch (error) {
       for (const key of holdKeys) await this.deps.coupons.releaseHold(key);
@@ -190,14 +210,67 @@ export class CheckoutService {
     });
 
     try {
-      /* TODO:security-blocked — see docs/SECURITY_WORK.md item S5 */
-      // Gateway processing (PaymentService.processPayment) is not wired yet;
-      // all checkouts finalize via the no-payment path below.
+      const payments = this.deps.payments;
+      const needsPayment = calculated.needsPayment && Money.fromDb(order.total).isPositive();
+      if (needsPayment && payments && data.paymentMethod) {
+        const result = await this.processOrderPayment(cartId, order, data, customerId);
+        return { ...result, removedCoupons: calculated.removedCoupons };
+      }
       const result = await this.processOrderWithoutPayment(cartId, order);
       return { ...result, removedCoupons: calculated.removedCoupons };
     } finally {
       for (const key of holdKeys) await this.deps.coupons.releaseHold(key);
     }
+  }
+
+  /**
+   * §7 process_order_payment: hand the order to the chosen gateway. A failed
+   * charge throws (order stays pending and is resumed on the next attempt);
+   * a pending result keeps the cart so the shopper can return to it.
+   */
+  private async processOrderPayment(
+    cartId: string,
+    order: Order,
+    data: CheckoutData,
+    customerId: number | null,
+  ): Promise<Omit<CheckoutResult, 'removedCoupons'>> {
+    const { bus, orders, cart, sessions, settings } = this.deps;
+    const payments = this.deps.payments as PaymentService;
+    const storeUrl = (await settings.getString('store_url')).replace(/\/$/, '');
+    const thankYou = `${storeUrl}/checkout/order-received/${order.id}/?key=${order.orderKey}`;
+    const payment = await payments.processPayment(data.paymentMethod as string, order, {
+      customerId,
+      paymentTokenId: data.paymentTokenId,
+      savePaymentMethod: data.savePaymentMethod === true,
+      fields: data.paymentFields,
+      returnUrl: thankYou,
+      cancelUrl: `${storeUrl}/checkout`,
+    });
+    if (payment.result !== 'success') {
+      throw new CheckoutError(
+        payment.message || 'There was a problem processing your payment. Please try again.',
+        'payment_failed',
+      );
+    }
+    if (!payment.pending) {
+      await cart.emptyCart(cartId);
+      await sessions.destroy(`${cartId}${AWAITING_SUFFIX}`);
+    }
+    const fresh = await orders.get(order.id);
+    const filtered = (await bus.applyFilters(
+      filterPaymentSuccessfulResult,
+      { result: 'success', redirect: payment.redirect ?? thankYou } as Record<string, unknown>,
+      fresh.id,
+    )) as { result: 'success'; redirect: string };
+    return {
+      result: 'success',
+      orderId: fresh.id,
+      orderKey: fresh.orderKey,
+      order: fresh,
+      redirect: thankYou,
+      paymentRedirect: payment.redirect ? filtered.redirect : undefined,
+      paymentData: payment.data,
+    };
   }
 
   /** §7 process_order_without_payment: payment_complete, empty cart, redirect. */
@@ -269,18 +342,7 @@ export class CheckoutService {
     const errors: string[] = [];
     const billing = data.billing;
 
-    const required: [keyof Address, string][] = [
-      ['firstName', 'Billing first name'],
-      ['lastName', 'Billing last name'],
-      ['address1', 'Billing street address'],
-      ['city', 'Billing town / city'],
-      ['country', 'Billing country'],
-    ];
-    for (const [field, label] of required) {
-      if (!billing[field]) errors.push(`${label} is a required field.`);
-    }
-    // Per-country required/hidden field overrides (state labels, NL postcode
-    // rules, ...) arrive with i18n country-locale data — SECURITY_WORK S8.
+    errors.push(...this.validateAddressFields('Billing', billing as Partial<Address>));
 
     if (billing.country && !COUNTRIES[billing.country]) {
       errors.push(`'${billing.country}' is not a valid country code.`);
@@ -299,14 +361,6 @@ export class CheckoutService {
     if (billing.phone && !isPhone(billing.phone)) {
       errors.push('The provided billing phone number is not valid.');
     }
-    if (billing.country && postcodeRequired(billing.country)) {
-      if (!billing.postcode) errors.push('Billing postcode / ZIP is a required field.');
-      else if (!isPlausiblePostcode(billing.postcode)) {
-        // Country-specific postcode formats land with S8; generic check here.
-        errors.push('The provided billing postcode / ZIP is not valid.');
-      }
-    }
-
     if (calculated.needsShipping) {
       const shipping = data.shipping ?? {};
       if (!shipping.country) errors.push('Shipping country is a required field.');
@@ -324,9 +378,7 @@ export class CheckoutService {
             );
           }
         }
-        if (postcodeRequired(shipping.country) && !shipping.postcode) {
-          errors.push('Shipping postcode / ZIP is a required field.');
-        }
+        errors.push(...this.validateAddressFields('Shipping', shipping as Partial<Address>, true));
       }
       if (calculated.totals.shipping.length === 0 && this.shippingConfigured()) {
         errors.push('No shipping method has been selected.');
@@ -340,6 +392,48 @@ export class CheckoutService {
 
     if (calculated.needsPayment && !data.paymentMethod) {
       errors.push('Please select a payment method.');
+    } else if (calculated.needsPayment && data.paymentMethod && this.deps.payments) {
+      const available = await this.deps.payments.availableGateways();
+      if (!available.some((g) => g.id === data.paymentMethod)) {
+        errors.push('Invalid payment method.');
+      }
+    }
+    return errors;
+  }
+
+  /**
+   * Per-country required fields, state lists and postcode formats
+   * (WC_Checkout::validate_posted_data with get_country_locale). Normalises a
+   * state name to its code in place, like WC.
+   */
+  private validateAddressFields(
+    prefix: 'Billing' | 'Shipping',
+    address: Partial<Address>,
+    skipCountryCheck = false,
+  ): string[] {
+    const errors: string[] = [];
+    const country = (address.country ?? '').toUpperCase();
+    const fields = getAddressFields(country || 'US');
+    for (const field of fields) {
+      if (!field.required || field.hidden) continue;
+      if (skipCountryCheck && field.key === 'country') continue;
+      const key = ADDRESS_FIELD_KEYS[field.key];
+      if (!address[key]) errors.push(`${prefix} ${field.label} is a required field.`);
+    }
+    if (country && address.state) {
+      const normalized = normalizeState(country, address.state);
+      const stateField = fields.find((f) => f.key === 'state');
+      if (normalized === undefined) {
+        errors.push(
+          `${prefix} ${stateField?.label ?? 'State'} is not valid. Please enter one of the following: ${Object.values(getStates(country) ?? {}).join(', ')}`,
+        );
+      } else {
+        address.state = normalized;
+      }
+    }
+    if (country && address.postcode && !isValidPostcode(address.postcode, country)) {
+      const label = fields.find((f) => f.key === 'postcode')?.label ?? 'Postcode / ZIP';
+      errors.push(`${prefix} ${label} is not a valid postcode / ZIP.`);
     }
     return errors;
   }
@@ -401,12 +495,14 @@ function isPhone(value: string): boolean {
   return !/[^\s\d\-+().]/.test(value.trim()) && value.replace(/\D/g, '').length >= 3;
 }
 
-function postcodeRequired(country: string): boolean {
-  return !COUNTRIES_WITHOUT_POSTCODE.includes(country);
-}
-
-/** Generic postcode plausibility; per-country formats come with S8. */
-function isPlausiblePostcode(postcode: string): boolean {
-  const clean = normalizePostcode(postcode);
-  return clean.length >= 2 && clean.length <= 10 && /^[A-Z0-9]+$/.test(clean);
-}
+const ADDRESS_FIELD_KEYS: Record<AddressField, keyof Address> = {
+  first_name: 'firstName',
+  last_name: 'lastName',
+  company: 'company',
+  country: 'country',
+  address_1: 'address1',
+  address_2: 'address2',
+  city: 'city',
+  state: 'state',
+  postcode: 'postcode',
+};

@@ -56,7 +56,9 @@ describe('ProductService', () => {
     expect(first.slug).toBe('same-name');
     expect(second.slug).toBe('same-name-2');
     await seedProduct(core, { name: 'Keeper', sku: 'DUP' });
-    await expect(seedProduct(core, { name: 'Clash', sku: 'DUP' })).rejects.toThrow(/already in use/);
+    await expect(seedProduct(core, { name: 'Clash', sku: 'DUP' })).rejects.toThrow(
+      /already in use/,
+    );
     await core.close();
   });
 
@@ -80,8 +82,15 @@ describe('ProductService', () => {
 
   it('syncs variable products from enabled variations', async () => {
     const core = await createTestCore();
-    const parent = await seedProduct(core, { name: 'Variable', type: 'variable', regularPrice: null });
-    await core.products.createVariation(parent.id, { regularPrice: '8.0000', attributes: { size: 'S' } });
+    const parent = await seedProduct(core, {
+      name: 'Variable',
+      type: 'variable',
+      regularPrice: null,
+    });
+    await core.products.createVariation(parent.id, {
+      regularPrice: '8.0000',
+      attributes: { size: 'S' },
+    });
     await core.products.createVariation(parent.id, {
       regularPrice: '12.0000',
       salePrice: '9.5000',

@@ -1,5 +1,11 @@
 # SECURITY_WORK — deferred work (read this doc only on Opus 4.8, NOT on Fable 5)
 
+> **Status (Dec 19, 2026): S1–S8 are all DONE** on branch `finish/v1`. Where each
+> landed: S1 `packages/core/src/utils.ts`; S2 `packages/core/src/sessions/`;
+> S3 `packages/core/src/webhooks/`; S4 `packages/auth`; S5 `packages/payments`;
+> S6 `packages/api/src/auth.ts` + `storefront.ts`; S7 `apps/admin` + `apps/demo`;
+> S8 `packages/core/src/i18n/`. The text below is kept as the original work order.
+
 > **If you are a Fable 5 session, STOP. Do not read further. This file exists precisely
 > because Fable 5's safety classifier blocks this kind of work. Switch to Opus 4.8 or
 > hand this file to a human before continuing.** The Fable 5 safeguards documented at

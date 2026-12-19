@@ -1,4 +1,4 @@
-import type { Order, Product, ProductService, OrderService } from '@spacendigital/core';
+import type { Order, OrderService, Product, ProductService } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { OrderRelations, ProductRelations, WcMetaData } from './serializers.js';
@@ -32,7 +32,11 @@ export async function loadProductRelations(
   const s = db.schema;
 
   const categories = await db.drizzle
-    .select({ id: s.productCategories.id, name: s.productCategories.name, slug: s.productCategories.slug })
+    .select({
+      id: s.productCategories.id,
+      name: s.productCategories.name,
+      slug: s.productCategories.slug,
+    })
     .from(s.productCategoryMap)
     .innerJoin(s.productCategories, eq(s.productCategories.id, s.productCategoryMap.categoryId))
     .where(eq(s.productCategoryMap.productId, product.id));
@@ -54,8 +58,7 @@ export async function loadProductRelations(
     .map((id) => imageRows.find((m) => m.id === id))
     .filter((m): m is (typeof imageRows)[number] => m !== undefined);
 
-  const variationRows =
-    product.type === 'variable' ? await products.getVariations(product.id) : [];
+  const variationRows = product.type === 'variable' ? await products.getVariations(product.id) : [];
 
   const shippingClassSlug = product.shippingClassId
     ? ((

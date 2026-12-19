@@ -3,21 +3,33 @@ import type { TypedBus } from '@spacendigital/plugin-system';
 import {
   type Address,
   Money,
+  ORDER_STATUSES,
   type OrderEventType,
   type OrderStatus,
-  ORDER_STATUSES,
   PAID_ORDER_STATUSES,
   type PaginatedResult,
   VALID_ORDER_STATUSES_FOR_PAYMENT,
   VALID_ORDER_STATUSES_FOR_PAYMENT_COMPLETE,
 } from '@spacendigital/types';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { CartService, CalculatedCart } from '../cart/cart-service.js';
-import { TotalsEngine, type TotalsFee, type TotalsItem, type TotalsShippingLine } from '../cart/totals.js';
+import type { CalculatedCart, CartService } from '../cart/cart-service.js';
+import {
+  TotalsEngine,
+  type TotalsFee,
+  type TotalsItem,
+  type TotalsShippingLine,
+} from '../cart/totals.js';
 import type { ProductService } from '../catalog/product-service.js';
 import type { CouponService } from '../coupons/coupon-service.js';
 import type { CustomerService } from '../customers/customer-service.js';
-import type { NewOrder, NewOrderItem, Order, OrderItem, OrderNote, OrderRefund } from '../entities.js';
+import type {
+  NewOrder,
+  NewOrderItem,
+  Order,
+  OrderItem,
+  OrderNote,
+  OrderRefund,
+} from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import {
   checkoutCreateOrderCouponItem,
@@ -31,6 +43,7 @@ import {
   filterOrderNeedsPayment,
   filterOrderNumber,
   filterPaymentCompleteOrderStatus,
+  filterProductGetPrice,
   filterValidOrderStatusesForPayment,
   filterValidOrderStatusesForPaymentComplete,
   newCustomerNote,
@@ -110,7 +123,12 @@ interface Deps {
 /** Statuses whose transition into them reduces stock / records sales (WC hooks). */
 const STOCK_REDUCING_STATUSES: readonly OrderStatus[] = ['processing', 'on-hold', 'completed'];
 const SALES_RECORDING_STATUSES: readonly OrderStatus[] = ['processing', 'on-hold', 'completed'];
-const COUPON_COUNTING_STATUSES: readonly OrderStatus[] = ['pending', 'processing', 'on-hold', 'completed'];
+const COUPON_COUNTING_STATUSES: readonly OrderStatus[] = [
+  'pending',
+  'processing',
+  'on-hold',
+  'completed',
+];
 /** Transition notes are suppressed when leaving these (§2.3 special behaviors). */
 const DRAFT_STATUSES: readonly OrderStatus[] = ['draft', 'auto-draft', 'checkout-draft'];
 
@@ -133,7 +151,10 @@ export class OrderService {
 
   async find(id: number): Promise<Order | undefined> {
     const { db } = this.deps;
-    const rows = await db.drizzle.select().from(db.schema.orders).where(eq(db.schema.orders.id, id));
+    const rows = await db.drizzle
+      .select()
+      .from(db.schema.orders)
+      .where(eq(db.schema.orders.id, id));
     return rows[0];
   }
 
@@ -217,7 +238,8 @@ export class OrderService {
     const { db, bus, settings } = this.deps;
     const currency = input.currency ?? (await settings.getString('currency'));
     const status =
-      input.status ?? ((await bus.applyFilters(filterDefaultOrderStatus, 'pending')) as OrderStatus);
+      input.status ??
+      ((await bus.applyFilters(filterDefaultOrderStatus, 'pending')) as OrderStatus);
 
     let resumed: Order | undefined;
     if (input.resumeOrderId) {
@@ -238,9 +260,16 @@ export class OrderService {
         await tx.drizzle.delete(s.orderItems).where(eq(s.orderItems.orderId, resumed.id));
         await tx.drizzle
           .update(s.orders)
-          .set({ ...this.orderFields(input), dateModified: nowIso(), cartHash: cart.cartHash, currency })
+          .set({
+            ...this.orderFields(input),
+            dateModified: nowIso(),
+            cartHash: cart.cartHash,
+            currency,
+          })
           .where(eq(s.orders.id, resumed.id));
-        order = (await tx.drizzle.select().from(s.orders).where(eq(s.orders.id, resumed.id)))[0] as Order;
+        order = (
+          await tx.drizzle.select().from(s.orders).where(eq(s.orders.id, resumed.id))
+        )[0] as Order;
       } else {
         order = await this.insertOrder(tx, { ...input, cartHash: cart.cartHash }, status, currency);
       }
@@ -268,6 +297,58 @@ export class OrderService {
     if (resumed) await bus.emit(resumeOrder, { orderId: created.id });
     else await bus.emit(orderNew, created);
     return created;
+  }
+
+  /**
+   * Add a product line to an existing order at the product's current price
+   * (WC `WC_Abstract_Order::add_product()`). Totals and taxes are not
+   * recalculated here; call `calculateTotals()` once all lines are in, as WC
+   * admin and the REST API do. `subtotal` / `total` override the line amounts
+   * (DB money strings for the whole line, not per unit).
+   */
+  async addProduct(
+    orderId: number,
+    productId: number,
+    quantity = 1,
+    options: { variationId?: number | null; subtotal?: string; total?: string } = {},
+  ): Promise<OrderItem> {
+    const { db, bus, products } = this.deps;
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new SpcndError('Quantity must be a positive whole number.', 'invalid_quantity', 400);
+    }
+    const order = await this.get(orderId);
+    const product = await products.get(productId);
+    const variation = options.variationId ? await products.getVariation(options.variationId) : null;
+    if (variation && variation.productId !== product.id) {
+      throw new SpcndError('Variation does not belong to this product.', 'invalid_variation', 400);
+    }
+    const source = variation ?? product;
+    const unit = await bus.applyFilters(
+      filterProductGetPrice,
+      products.resolveActivePrice(source).price ?? '0',
+      source,
+    );
+    const lineMinor = Money.fromDb(unit).minor * quantity;
+    const subtotal = options.subtotal ?? minorToDb(lineMinor);
+    const total = options.total ?? subtotal;
+    return db.transaction((tx) =>
+      this.insertItem(tx, {
+        orderId: order.id,
+        name: product.name,
+        type: 'line_item',
+        productId: product.id,
+        variationId: variation?.id ?? null,
+        quantity,
+        subtotal,
+        total,
+        subtotalTax: '0.0000',
+        totalTax: '0.0000',
+        taxClass: variation?.taxClass || product.taxClass,
+        taxStatus: variation?.taxStatus ?? product.taxStatus,
+        taxes: { total: {}, subtotal: {} },
+        metaData: [],
+      }),
+    );
   }
 
   private orderFields(input: CreateOrderInput): Partial<NewOrder> {
@@ -317,8 +398,8 @@ export class OrderService {
   ): Promise<Order> {
     const s = tx.schema;
     const now = nowIso();
-    // TODO:security-blocked — SECURITY_WORK item S1: order_key stays a plain
-    // random `wc_order_*` string; no integrity-tag derivation yet.
+    // WC order keys are opaque random strings (`wc_order_` + 13 chars from
+    // crypto.getRandomValues); WC derives no signature from them either.
     const orderKey = generateOrderKey();
     await tx.drizzle.insert(s.orders).values({
       ...this.orderFields(input),
@@ -328,7 +409,9 @@ export class OrderService {
       dateCreated: now,
       dateModified: now,
     });
-    const row = (await tx.drizzle.select().from(s.orders).where(eq(s.orders.orderKey, orderKey)))[0];
+    const row = (
+      await tx.drizzle.select().from(s.orders).where(eq(s.orders.orderKey, orderKey))
+    )[0];
     if (!row) throw new SpcndError('Order insert failed', 'order_insert_failed', 500);
     return row;
   }
@@ -375,7 +458,11 @@ export class OrderService {
           ...Object.entries(line.cartItemData).map(([key, value]) => ({ key, value })),
         ],
       });
-      await bus.emit(checkoutCreateOrderLineItem, { item, cartItemKey: line.key, orderId: order.id });
+      await bus.emit(checkoutCreateOrderLineItem, {
+        item,
+        cartItemKey: line.key,
+        orderId: order.id,
+      });
     }
     for (const fee of cart.totals.fees) {
       const item = await this.insertItem(tx, {
@@ -404,7 +491,12 @@ export class OrderService {
       });
       await bus.emit(checkoutCreateOrderShippingItem, { item, orderId: order.id });
     }
-    await this.writeTaxLines(tx, order.id, cart.totals.cartTaxesByRate, cart.totals.shippingTaxesByRate);
+    await this.writeTaxLines(
+      tx,
+      order.id,
+      cart.totals.cartTaxesByRate,
+      cart.totals.shippingTaxesByRate,
+    );
     for (const [code, totals] of cart.totals.couponTotals) {
       const item = await this.insertItem(tx, {
         orderId: order.id,
@@ -470,12 +562,7 @@ export class OrderService {
    * §2.3 — events fire in the exact documented order. Side-effect one-shots
    * (stock, sales, coupon counts) run guarded by order_events rows.
    */
-  async setStatus(
-    id: number,
-    to: OrderStatus,
-    note?: string,
-    manual = false,
-  ): Promise<Order> {
+  async setStatus(id: number, to: OrderStatus, note?: string, manual = false): Promise<Order> {
     const { db, bus } = this.deps;
     if (!ORDER_STATUSES.includes(to)) {
       throw new SpcndError(`Invalid order status "${to}"`, 'invalid_order_status');
@@ -494,16 +581,15 @@ export class OrderService {
     if (!DRAFT_STATUSES.includes(from)) {
       await this.addNote(
         id,
-        note ? `Order status changed from ${from} to ${to}. ${note}` : `Order status changed from ${from} to ${to}.`,
+        note
+          ? `Order status changed from ${from} to ${to}. ${note}`
+          : `Order status changed from ${from} to ${to}.`,
         'system',
       );
     }
     await bus.emit(orderStatusTransitionEvent(from, to), { orderId: id, order: updated });
     await bus.emit(orderStatusChanged, { orderId: id, from, to, order: updated });
-    if (
-      VALID_ORDER_STATUSES_FOR_PAYMENT.includes(from) &&
-      PAID_ORDER_STATUSES.includes(to)
-    ) {
+    if (VALID_ORDER_STATUSES_FOR_PAYMENT.includes(from) && PAID_ORDER_STATUSES.includes(to)) {
       await bus.emit(orderPaymentStatusChanged, { orderId: id, order: updated });
     }
     if (manual) await bus.emit(orderEditStatus, { orderId: id, status: to });
@@ -664,6 +750,7 @@ export class OrderService {
         taxLocation: location,
         shippingTaxClass: await settings.getString('shipping_tax_class'),
         vatExempt: await this.isVatExempt(id),
+        priceDecimals: await settings.getInt('price_num_decimals'),
       },
     });
 
@@ -704,7 +791,10 @@ export class OrderService {
         if (!computed) continue;
         await tx.drizzle
           .update(s.orderItems)
-          .set({ totalTax: minorToDb(computed.taxMinor), taxes: { total: mapMinorToDb(computed.taxesByRate) } })
+          .set({
+            totalTax: minorToDb(computed.taxMinor),
+            taxes: { total: mapMinorToDb(computed.taxesByRate) },
+          })
           .where(eq(s.orderItems.id, ship.id));
       }
       await this.writeTaxLines(tx, id, totals.cartTaxesByRate, totals.shippingTaxesByRate);
@@ -810,7 +900,11 @@ export class OrderService {
     const items = await this.getItems(orderId, ['line_item']);
     for (const item of items) {
       if (!item.productId || !item.quantity) continue;
-      await this.deps.products.reduceStock(item.productId, item.quantity, item.variationId ?? undefined);
+      await this.deps.products.reduceStock(
+        item.productId,
+        item.quantity,
+        item.variationId ?? undefined,
+      );
     }
     await this.addNote(orderId, 'Stock levels reduced.', 'system');
   }
@@ -823,7 +917,11 @@ export class OrderService {
     const items = await this.getItems(orderId, ['line_item']);
     for (const item of items) {
       if (!item.productId || !item.quantity) continue;
-      await this.deps.products.restoreStock(item.productId, item.quantity, item.variationId ?? undefined);
+      await this.deps.products.restoreStock(
+        item.productId,
+        item.quantity,
+        item.variationId ?? undefined,
+      );
     }
     await db.drizzle
       .delete(s.orderEvents)
@@ -952,7 +1050,11 @@ export class OrderService {
       for (const line of input.lineItems) {
         const item = byId.get(line.orderItemId);
         if (item?.productId && line.quantity > 0) {
-          await this.deps.products.restoreStock(item.productId, line.quantity, item.variationId ?? undefined);
+          await this.deps.products.restoreStock(
+            item.productId,
+            line.quantity,
+            item.variationId ?? undefined,
+          );
         }
       }
     }
@@ -963,7 +1065,11 @@ export class OrderService {
       await this.setStatus(orderId, 'refunded', 'Order fully refunded.');
       await bus.emit(orderFullyRefunded, { orderId, refundId: refund.id });
     } else {
-      await this.addNote(orderId, `Refunded ${Money.fromMinor(amountMinor).toFixed(2)}${input.reason ? ` — ${input.reason}` : ''}`, 'system');
+      await this.addNote(
+        orderId,
+        `Refunded ${Money.fromMinor(amountMinor).toFixed(2)}${input.reason ? ` — ${input.reason}` : ''}`,
+        'system',
+      );
       await bus.emit(orderPartiallyRefunded, { orderId, refundId: refund.id });
     }
     return refund;

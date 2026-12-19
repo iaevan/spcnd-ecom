@@ -1,4 +1,4 @@
-import { createSpcndCore, type ShippingPackage, type SpcndCore } from '@spacendigital/core';
+import { type ShippingPackage, type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import { evaluateCost } from '../src/cost-expression.js';
@@ -85,13 +85,25 @@ describe('zone resolution (specificity)', () => {
   it('postcode > state > country > rest-of-world', async () => {
     const core = await createCore();
     const svc = new DbShippingService({ db: core.db });
-    const world = await seedZone(core, 'World', [], [{ methodId: 'flat_rate', settings: { title: 'World' } }], 9);
-    const us = await seedZone(core, 'US', [{ type: 'country', code: 'US' }], [
-      { methodId: 'flat_rate', settings: { title: 'US' } },
-    ]);
-    const ca = await seedZone(core, 'California', [{ type: 'state', code: 'US:CA' }], [
-      { methodId: 'flat_rate', settings: { title: 'CA' } },
-    ]);
+    const world = await seedZone(
+      core,
+      'World',
+      [],
+      [{ methodId: 'flat_rate', settings: { title: 'World' } }],
+      9,
+    );
+    const us = await seedZone(
+      core,
+      'US',
+      [{ type: 'country', code: 'US' }],
+      [{ methodId: 'flat_rate', settings: { title: 'US' } }],
+    );
+    const ca = await seedZone(
+      core,
+      'California',
+      [{ type: 'state', code: 'US:CA' }],
+      [{ methodId: 'flat_rate', settings: { title: 'CA' } }],
+    );
     const sf = await seedZone(
       core,
       'SF',
@@ -129,9 +141,12 @@ describe('zone resolution (specificity)', () => {
   it('matches continents', async () => {
     const core = await createCore();
     const svc = new DbShippingService({ db: core.db });
-    await seedZone(core, 'Europe', [{ type: 'continent', code: 'EU' }], [
-      { methodId: 'flat_rate', settings: { title: 'EU zone' } },
-    ]);
+    await seedZone(
+      core,
+      'Europe',
+      [{ type: 'continent', code: 'EU' }],
+      [{ methodId: 'flat_rate', settings: { title: 'EU zone' } }],
+    );
     const de = pkg();
     de.destination.country = 'DE';
     expect((await svc.getRatesForPackage(de))[0]?.label).toBe('EU zone');
@@ -143,22 +158,43 @@ describe('methods', () => {
   it('flat_rate evaluates expressions and per-class costs', async () => {
     const core = await createCore();
     const svc = new DbShippingService({ db: core.db });
-    await seedZone(core, 'US', [{ type: 'country', code: 'US' }], [
-      {
-        methodId: 'flat_rate',
-        settings: {
-          title: 'Flat',
-          cost: '5 + (1 * [qty])',
-          classCosts: { '7': '3' },
-          noClassCost: '1',
-          calculationType: 'class',
+    await seedZone(
+      core,
+      'US',
+      [{ type: 'country', code: 'US' }],
+      [
+        {
+          methodId: 'flat_rate',
+          settings: {
+            title: 'Flat',
+            cost: '5 + (1 * [qty])',
+            classCosts: { '7': '3' },
+            noClassCost: '1',
+            calculationType: 'class',
+          },
         },
-      },
-    ]);
+      ],
+    );
     const mixed = pkg({
       items: [
-        { productId: 1, variationId: null, quantity: 2, lineTotalMinor: 200000, weight: null, shippingClassId: 7, needsShipping: true },
-        { productId: 2, variationId: null, quantity: 1, lineTotalMinor: 100000, weight: null, shippingClassId: null, needsShipping: true },
+        {
+          productId: 1,
+          variationId: null,
+          quantity: 2,
+          lineTotalMinor: 200000,
+          weight: null,
+          shippingClassId: 7,
+          needsShipping: true,
+        },
+        {
+          productId: 2,
+          variationId: null,
+          quantity: 1,
+          lineTotalMinor: 100000,
+          weight: null,
+          shippingClassId: null,
+          needsShipping: true,
+        },
       ],
     });
     // 5 + 1×3qty = 8, + class 7 cost 3 + no-class cost 1 = 12.00
@@ -170,10 +206,15 @@ describe('methods', () => {
   it('free_shipping honors requirements; local_pickup flags pickup', async () => {
     const core = await createCore();
     const svc = new DbShippingService({ db: core.db });
-    await seedZone(core, 'US', [{ type: 'country', code: 'US' }], [
-      { methodId: 'free_shipping', settings: { requires: 'min_amount', minAmount: '100' } },
-      { methodId: 'local_pickup', settings: { cost: '2.50' } },
-    ]);
+    await seedZone(
+      core,
+      'US',
+      [{ type: 'country', code: 'US' }],
+      [
+        { methodId: 'free_shipping', settings: { requires: 'min_amount', minAmount: '100' } },
+        { methodId: 'local_pickup', settings: { cost: '2.50' } },
+      ],
+    );
     const below = await svc.getRatesForPackage(pkg({ cartSubtotalMinor: 500000 }));
     expect(below.map((r) => r.methodId)).toEqual(['local_pickup']);
     expect(below[0]).toMatchObject({ costMinor: 25000, isLocalPickup: true });
@@ -191,15 +232,25 @@ describe('methods', () => {
 
   it('is wired through the plugin into checkout shipping lines', async () => {
     const core = await createCore();
-    await seedZone(core, 'US', [{ type: 'country', code: 'US' }], [
-      { methodId: 'flat_rate', settings: { title: 'Ground', cost: '4' } },
-    ]);
+    await seedZone(
+      core,
+      'US',
+      [{ type: 'country', code: 'US' }],
+      [{ methodId: 'flat_rate', settings: { title: 'Ground', cost: '4' } }],
+    );
     const product = await core.products.create({ name: 'Ship me', regularPrice: '10.0000' });
     await core.cart.addToCart('s1', { productId: product.id });
     const calculated = await core.cart.calculate('s1', {
       destination: {
-        firstName: '', lastName: '', company: '', address1: '', address2: '',
-        city: 'SF', state: 'CA', postcode: '94103', country: 'US',
+        firstName: '',
+        lastName: '',
+        company: '',
+        address1: '',
+        address2: '',
+        city: 'SF',
+        state: 'CA',
+        postcode: '94103',
+        country: 'US',
       },
     });
     expect(calculated.totals.shippingTotalMinor).toBe(40000);

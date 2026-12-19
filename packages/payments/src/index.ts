@@ -1,180 +1,74 @@
 import {
+  INBOUND_WEBHOOKS,
+  LOGGER,
   ORDER_SERVICE,
-  type Order,
-  type OrderService,
   PAYMENT_SERVICE,
-  type PaymentGatewayInfo,
-  type PaymentResult,
-  type PaymentService,
   SETTINGS_SERVICE,
-  type SettingsService,
+  SPCND_DB,
 } from '@spacendigital/core';
-import { defineSpcndPlugin } from '@spacendigital/plugin-system';
+import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
+import type { GatewayDeps, PaymentGateway } from './gateway.js';
+import { OFFLINE_GATEWAYS } from './gateways/offline.js';
+import { GatewayPaymentService } from './service.js';
+import { PaymentTokenService } from './tokens.js';
 
-/**
- * Built-in payment gateways (RESUME step 6). COD / BACS / Cheque are
- * configuration-only — no third-party client, no credentials — so they ship
- * now and power the v1 demo checkout.
- *
- * TODO:security-blocked — see docs/SECURITY_WORK.md item S5: the Stripe and
- * PayPal fetch-based clients (DECISION-8), saved payment methods
- * (payment_tokens CRUD) and the gateway-charge endpoints are deferred; the
- * ids below are reserved and processPayment refuses them until S5 lands.
- */
+export * from './gateway.js';
+export * from './gateways/offline.js';
+export { PayPalGateway, type PayPalGatewayOptions } from './gateways/paypal.js';
+export {
+  StripeGateway,
+  type StripeGatewayOptions,
+  verifyStripeSignature,
+} from './gateways/stripe.js';
+export { GatewayPaymentService } from './service.js';
+export * from './tokens.js';
 
-export interface GatewayConfig {
-  enabled: boolean;
-  title: string;
-  description: string;
-  instructions: string;
-  [key: string]: unknown;
+/** DI token for saved payment methods (payment_tokens). */
+export const PAYMENT_TOKENS = createToken<PaymentTokenService>('PaymentTokenService');
+
+export interface PaymentsPluginOptions {
+  /**
+   * Extra gateways (e.g. `new StripeGateway({ secretKey })`). COD, BACS and
+   * Cheque are always registered unless `offline: false`.
+   */
+  gateways?: PaymentGateway[];
+  offline?: boolean;
 }
 
-interface GatewayDefinition {
-  id: string;
-  methodTitle: string;
-  defaults: GatewayConfig;
-  /** Status + note applied when an order is placed with this gateway. */
-  placeOrder: { status: 'processing' | 'on-hold'; note: string };
-}
-
-const BUILTIN_GATEWAYS: GatewayDefinition[] = [
-  {
-    id: 'cod',
-    methodTitle: 'Cash on delivery',
-    defaults: {
-      enabled: true,
-      title: 'Cash on delivery',
-      description: 'Pay with cash upon delivery.',
-      instructions: 'Pay with cash upon delivery.',
-    },
-    placeOrder: { status: 'processing', note: 'Payment to be made upon delivery.' },
-  },
-  {
-    id: 'bacs',
-    methodTitle: 'Direct bank transfer',
-    defaults: {
-      enabled: false,
-      title: 'Direct bank transfer',
-      description: 'Make your payment directly into our bank account.',
-      instructions: '',
-    },
-    placeOrder: { status: 'on-hold', note: 'Awaiting BACS payment.' },
-  },
-  {
-    id: 'cheque',
-    methodTitle: 'Check payments',
-    defaults: {
-      enabled: false,
-      title: 'Check payments',
-      description: 'Please send a check to our store address.',
-      instructions: '',
-    },
-    placeOrder: { status: 'on-hold', note: 'Awaiting check payment.' },
-  },
-];
-
-/** Reserved for S5 — listed so config UIs can show them as "coming". */
-export const THIRD_PARTY_GATEWAY_IDS = ['stripe', 'paypal'] as const;
-
-interface Deps {
-  settings: SettingsService;
-  orders: OrderService;
-}
-
-export class BuiltinPaymentService implements PaymentService {
-  constructor(private readonly deps: Deps) {}
-
-  private async config(gateway: GatewayDefinition): Promise<GatewayConfig> {
-    const raw = await this.deps.settings.get(`gateway_${gateway.id}_settings`);
-    if (raw === undefined || raw === null) return gateway.defaults;
-    const parsed =
-      typeof raw === 'string'
-        ? (() => {
-            try {
-              return JSON.parse(raw) as Partial<GatewayConfig>;
-            } catch {
-              return {};
-            }
-          })()
-        : (raw as Partial<GatewayConfig>);
-    return { ...gateway.defaults, ...parsed };
-  }
-
-  async availableGateways(): Promise<PaymentGatewayInfo[]> {
-    const out: PaymentGatewayInfo[] = [];
-    for (const gateway of BUILTIN_GATEWAYS) {
-      const config = await this.config(gateway);
-      if (!config.enabled) continue;
-      out.push({
-        id: gateway.id,
-        title: config.title,
-        description: config.description,
-        methodTitle: gateway.methodTitle,
-        enabled: true,
-        supports: ['products'],
-        hasFields: false,
-        instructions: config.instructions,
+/** Registers the PaymentService, the token service and gateway webhooks. */
+export function createPaymentsPlugin(options: PaymentsPluginOptions = {}) {
+  return defineSpcndPlugin({
+    id: 'spacendigital/payments',
+    version: '0.1.0',
+    setup({ container }) {
+      const gateways = [
+        ...(options.offline === false ? [] : OFFLINE_GATEWAYS),
+        ...(options.gateways ?? []),
+      ];
+      const deps = (): GatewayDeps => ({
+        db: container.resolve(SPCND_DB),
+        orders: container.resolve(ORDER_SERVICE),
+        settings: container.resolve(SETTINGS_SERVICE),
+        tokens: container.resolve(PAYMENT_TOKENS),
+        log: container.resolve(LOGGER),
       });
-    }
-    return out;
-  }
-
-  async processPayment(
-    gatewayId: string,
-    order: Order,
-    _context?: Record<string, unknown>,
-  ): Promise<PaymentResult> {
-    if ((THIRD_PARTY_GATEWAY_IDS as readonly string[]).includes(gatewayId)) {
-      /* TODO:security-blocked — see docs/SECURITY_WORK.md item S5 */
-      return {
-        result: 'failure',
-        message: `Gateway "${gatewayId}" is not available yet (SECURITY_WORK item S5).`,
-      };
-    }
-    const gateway = BUILTIN_GATEWAYS.find((g) => g.id === gatewayId);
-    if (!gateway) {
-      return { result: 'failure', message: `Unknown payment gateway "${gatewayId}".` };
-    }
-    const config = await this.config(gateway);
-    if (!config.enabled) {
-      return { result: 'failure', message: `Payment gateway "${gatewayId}" is disabled.` };
-    }
-    await this.deps.orders.setStatus(order.id, gateway.placeOrder.status, gateway.placeOrder.note);
-    return { result: 'success' };
-  }
-
-  /** Offline gateways cannot refund through an API — always a manual step. */
-  async processRefund(
-    gatewayId: string,
-    _order: Order,
-    _amountMinor: number,
-    _reason?: string,
-  ): Promise<{ ok: boolean; message?: string }> {
-    return {
-      ok: false,
-      message: `Gateway "${gatewayId}" does not support automatic refunds; refund manually.`,
-    };
-  }
-
-  async supports(gatewayId: string, feature: string): Promise<boolean> {
-    if (!BUILTIN_GATEWAYS.some((g) => g.id === gatewayId)) return false;
-    return feature === 'products';
-  }
+      container.registerFactory(
+        PAYMENT_TOKENS,
+        (c) => new PaymentTokenService(c.resolve(SPCND_DB)),
+      );
+      container.registerFactory(PAYMENT_SERVICE, () => new GatewayPaymentService(gateways, deps()));
+      const inbound = container.tryResolve(INBOUND_WEBHOOKS);
+      for (const gateway of gateways) {
+        if (gateway.webhook && inbound) {
+          const handle = gateway.webhook.bind(gateway);
+          inbound.set(gateway.id, (request) => handle(request, deps()));
+        }
+      }
+    },
+  });
 }
 
-/** Registers the built-in gateways as the PaymentService implementation. */
-export const PaymentsPlugin = defineSpcndPlugin({
-  id: 'spacendigital/payments',
-  version: '0.1.0',
-  setup({ container }) {
-    container.registerFactory(PAYMENT_SERVICE, (c) => {
-      return new BuiltinPaymentService({
-        settings: c.resolve(SETTINGS_SERVICE),
-        orders: c.resolve(ORDER_SERVICE),
-      });
-    });
-  },
-});
+/** Offline gateways only (COD enabled; BACS / Cheque off by default). */
+export const PaymentsPlugin = createPaymentsPlugin();
 
 export default PaymentsPlugin;

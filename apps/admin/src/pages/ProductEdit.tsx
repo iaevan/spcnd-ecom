@@ -2,7 +2,7 @@ import { Button, Card, Field, Input, Select } from '@spacendigital/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, type ProductRow } from '../api.js';
+import { type ProductRow, api } from '../api.js';
 
 interface FormState {
   name: string;
@@ -61,7 +61,8 @@ export function ProductEditPage() {
         salePrice: form.salePrice || null,
         status: form.status,
         manageStock: form.manageStock,
-        stockQuantity: form.manageStock && form.stockQuantity !== '' ? Number(form.stockQuantity) : null,
+        stockQuantity:
+          form.manageStock && form.stockQuantity !== '' ? Number(form.stockQuantity) : null,
       };
       return isNew
         ? api.post<ProductRow>('/products', body)
@@ -97,7 +98,11 @@ export function ProductEditPage() {
               <Input value={form.sku} onChange={(e) => set('sku', e.target.value)} />
             </Field>
             <Field label="Status">
-              <Select value={form.status} onChange={(e) => set('status', e.target.value)} className="w-full">
+              <Select
+                value={form.status}
+                onChange={(e) => set('status', e.target.value)}
+                className="w-full"
+              >
                 {['publish', 'draft', 'pending', 'private'].map((s) => (
                   <option key={s}>{s}</option>
                 ))}

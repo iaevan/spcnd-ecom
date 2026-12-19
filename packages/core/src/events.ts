@@ -38,9 +38,10 @@ export const productBeforeStockSet = defineEvent<{ product: Product; quantity: n
 export const productStockStatusSet = defineEvent<{ productId: number; status: string }>(
   'product.stock_status.set',
 );
-export const variationStockSet = defineEvent<{ variation: ProductVariation; quantity: number | null }>(
-  'variation.stock.set',
-);
+export const variationStockSet = defineEvent<{
+  variation: ProductVariation;
+  quantity: number | null;
+}>('variation.stock.set');
 export const variationBeforeStockSet = defineEvent<{
   variation: ProductVariation;
   quantity: number | null;
@@ -77,9 +78,11 @@ export const cartItemRemoved = defineEvent<{ key: string; cartId: string }>('car
 export const cartItemRemove = defineEvent<{ key: string; cartId: string }>('cart.item.remove');
 export const cartItemRestored = defineEvent<{ key: string; cartId: string }>('cart.item.restored');
 export const cartItemRestore = defineEvent<{ key: string; cartId: string }>('cart.item.restore');
-export const cartItemQuantityUpdated = defineEvent<{ key: string; quantity: number; cartId: string }>(
-  'cart.item.quantity_updated',
-);
+export const cartItemQuantityUpdated = defineEvent<{
+  key: string;
+  quantity: number;
+  cartId: string;
+}>('cart.item.quantity_updated');
 export const cartItemSetQuantity = defineEvent<{ key: string; quantity: number; cartId: string }>(
   'cart.item.set_quantity',
 );
@@ -100,22 +103,28 @@ export const cartAfterCalculateTotals = defineEvent<{ cartId: string }>('cart.ca
 export const cartBeforeEmptied = defineEvent<{ cartId: string }>('cart.emptied.before');
 export const cartEmptied = defineEvent<{ cartId: string }>('cart.emptied');
 export const cartCheckItems = defineEvent<{ cartId: string }>('cart.check_items');
-export const cartCouponApplied = defineEvent<{ code: string; cartId: string }>('cart.coupon.applied');
-export const cartCouponRemoved = defineEvent<{ code: string; cartId: string }>('cart.coupon.removed');
+export const cartCouponApplied = defineEvent<{ code: string; cartId: string }>(
+  'cart.coupon.applied',
+);
+export const cartCouponRemoved = defineEvent<{ code: string; cartId: string }>(
+  'cart.coupon.removed',
+);
 
 // --- Checkout --------------------------------------------------------------
 export const checkoutInit = defineEvent<{ cartId: string }>('checkout.init');
 export const checkoutBeforeProcess = defineEvent<{ cartId: string }>('checkout.process.before');
 export const checkoutProcess = defineEvent<{ cartId: string }>('checkout.process');
-export const checkoutAfterValidation = defineEvent<{ data: Record<string, unknown>; errors: string[] }>(
-  'checkout.validated',
-);
+export const checkoutAfterValidation = defineEvent<{
+  data: Record<string, unknown>;
+  errors: string[];
+}>('checkout.validated');
 export const checkoutCreateOrder = defineEvent<{ order: Order; data: Record<string, unknown> }>(
   'checkout.order.create',
 );
-export const checkoutUpdateOrderMeta = defineEvent<{ orderId: number; data: Record<string, unknown> }>(
-  'checkout.order.update_meta',
-);
+export const checkoutUpdateOrderMeta = defineEvent<{
+  orderId: number;
+  data: Record<string, unknown>;
+}>('checkout.order.update_meta');
 export const checkoutOrderCreated = defineEvent<Order>('checkout.order.created');
 export const checkoutOrderProcessed = defineEvent<{
   orderId: number;
@@ -140,9 +149,10 @@ export const checkoutCreateOrderTaxItem = defineEvent<{ item: OrderItem; orderId
 export const checkoutCreateOrderCouponItem = defineEvent<{ item: OrderItem; orderId: number }>(
   'checkout.order.coupon_item.created',
 );
-export const checkoutUpdateCustomer = defineEvent<{ customer: Customer; data: Record<string, unknown> }>(
-  'checkout.customer.updated',
-);
+export const checkoutUpdateCustomer = defineEvent<{
+  customer: Customer;
+  data: Record<string, unknown>;
+}>('checkout.customer.updated');
 export const resumeOrder = defineEvent<{ orderId: number }>('checkout.order.resumed');
 
 // --- Orders ----------------------------------------------------------------
@@ -167,9 +177,10 @@ export const orderBeforeCalculateTotals = defineEvent<{ andTaxes: boolean; order
 export const orderAfterCalculateTotals = defineEvent<{ andTaxes: boolean; order: Order }>(
   'order.calculate_totals.after',
 );
-export const orderBeforeCalculateTaxes = defineEvent<{ args: Record<string, unknown>; order: Order }>(
-  'order.calculate_taxes.before',
-);
+export const orderBeforeCalculateTaxes = defineEvent<{
+  args: Record<string, unknown>;
+  order: Order;
+}>('order.calculate_taxes.before');
 export const orderBeforeSave = defineEvent<Order>('order.save.before');
 export const orderAfterSave = defineEvent<Order>('order.save.after');
 export const orderNoteAdded = defineEvent<{ noteId: number; order: Order; note: OrderNote }>(
@@ -199,7 +210,9 @@ export const orderFullyRefunded = defineEvent<{ orderId: number; refundId: numbe
 export const orderPartiallyRefunded = defineEvent<{ orderId: number; refundId: number }>(
   'order.partially_refunded',
 );
-export const orderEditStatus = defineEvent<{ orderId: number; status: string }>('order.status.edited');
+export const orderEditStatus = defineEvent<{ orderId: number; status: string }>(
+  'order.status.edited',
+);
 export const paymentTokenAddedToOrder = defineEvent<{
   orderId: number;
   tokenId: number;
@@ -313,10 +326,9 @@ export const filterCartCrosssellIds = defineFilter<number[], [unknown]>('cart.cr
 export const filterCartContentsCount = defineFilter<number, [unknown]>('cart.contents_count');
 export const filterCartContentsWeight = defineFilter<number, [unknown]>('cart.contents_weight');
 
-export const filterCalcTax = defineFilter<
-  Record<string, number>,
-  [number, unknown[], boolean]
->('tax.calc');
+export const filterCalcTax = defineFilter<Record<string, number>, [number, unknown[], boolean]>(
+  'tax.calc',
+);
 export const filterCalcShippingTax = defineFilter<Record<string, number>, [number, unknown[]]>(
   'tax.calc_shipping',
 );
@@ -387,6 +399,14 @@ export const filterPaymentSuccessfulResult = defineFilter<Record<string, unknown
 
 export const filterProductIsOnSale = defineFilter<boolean, [Product | ProductVariation]>(
   'product.is_on_sale',
+);
+/**
+ * The active price a product or variation sells at, as a DB money string
+ * (WC `woocommerce_product_get_price` / `woocommerce_product_variation_get_price`).
+ * Applied wherever the cart prices a line, so dynamic-pricing plugins work.
+ */
+export const filterProductGetPrice = defineFilter<string, [Product | ProductVariation]>(
+  'product.get_price',
 );
 export const filterProductIsInStock = defineFilter<boolean, [Product]>('product.is_in_stock');
 export const filterProductIsPurchasable = defineFilter<boolean, [Product]>(

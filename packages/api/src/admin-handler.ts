@@ -5,7 +5,7 @@ import { extname, join, normalize } from 'node:path';
  * Static handler for the built admin SPA (apps/admin/dist), served at
  * /spcnd-admin. Node-only (fs) — exported from './admin' so edge bundles
  * importing the package root never pull in node:fs (EDGE gap 3 discipline).
- * The SPA's login screen depends on SECURITY_WORK S4/S7.
+ * Staff sign in through POST /api/v1/auth/login from the SPA.
  */
 
 const MIME: Record<string, string> = {

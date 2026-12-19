@@ -1,7 +1,7 @@
 {
   "name": "@spacendigital/auth",
   "version": "0.1.0",
-  "description": "Auth package for spcnd-ecom (stub — full implementation tracked in docs/SECURITY_WORK.md item S4)",
+  "description": "Auth for spcnd-ecom: PBKDF2 credentials, login sessions, password reset, roles & capabilities, REST API keys, external identity linking",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,13 +15,18 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@spacendigital/core": "workspace:*",
-    "@spacendigital/plugin-system": "workspace:*"
+    "@spacendigital/plugin-system": "workspace:*",
+    "@spacendigital/db": "workspace:*",
+    "@spacendigital/types": "workspace:*",
+    "drizzle-orm": "^0.44.2"
   },
   "devDependencies": {
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
   }
 }

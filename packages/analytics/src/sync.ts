@@ -132,7 +132,10 @@ export class DbAnalyticsSync implements AnalyticsSync {
         .select()
         .from(s.customerAddresses)
         .where(
-          and(eq(s.customerAddresses.customerId, customerId), eq(s.customerAddresses.type, 'billing')),
+          and(
+            eq(s.customerAddresses.customerId, customerId),
+            eq(s.customerAddresses.type, 'billing'),
+          ),
         )
     )[0];
     const lastOrder = (
@@ -155,7 +158,9 @@ export class DbAnalyticsSync implements AnalyticsSync {
       postcode: billing?.postcode ?? '',
       totalSpent: customer.totalSpent,
       orderCount: customer.orderCount,
-      avgOrderValue: toDb(customer.orderCount > 0 ? Math.round(spentMinor / customer.orderCount) : 0),
+      avgOrderValue: toDb(
+        customer.orderCount > 0 ? Math.round(spentMinor / customer.orderCount) : 0,
+      ),
       dateRegistered: customer.dateCreated,
       dateLastActive: lastOrder?.dateCreated ?? null,
     });
@@ -164,9 +169,7 @@ export class DbAnalyticsSync implements AnalyticsSync {
   async deleteOrder(tx: SpcndDb, orderId: number): Promise<void> {
     const s = tx.schema;
     await tx.drizzle.delete(s.orderStats).where(eq(s.orderStats.orderId, orderId));
-    await tx.drizzle
-      .delete(s.orderProductLookup)
-      .where(eq(s.orderProductLookup.orderId, orderId));
+    await tx.drizzle.delete(s.orderProductLookup).where(eq(s.orderProductLookup.orderId, orderId));
     await tx.drizzle.delete(s.orderTaxLookup).where(eq(s.orderTaxLookup.orderId, orderId));
     await tx.drizzle.delete(s.orderCouponLookup).where(eq(s.orderCouponLookup.orderId, orderId));
   }
@@ -198,7 +201,9 @@ export class DbAnalyticsSync implements AnalyticsSync {
 }
 
 /** Full rebuild for `spcnd-ecom db sync-lookups --rebuild` (one transaction). */
-export async function rebuildAllLookups(db: SpcndDb): Promise<{ orders: number; customers: number }> {
+export async function rebuildAllLookups(
+  db: SpcndDb,
+): Promise<{ orders: number; customers: number }> {
   const sync = new DbAnalyticsSync();
   let orders = 0;
   let customers = 0;

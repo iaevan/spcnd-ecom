@@ -66,7 +66,12 @@ describe('CartService', () => {
     const core = await createTestCore();
     const product = await seedProduct(core, { name: 'P4' });
     await core.cart.addToCart('c4', { productId: product.id });
-    await core.coupons.create({ code: 'solo', discountType: 'percent', amount: '5.0000', individualUse: true });
+    await core.coupons.create({
+      code: 'solo',
+      discountType: 'percent',
+      amount: '5.0000',
+      individualUse: true,
+    });
     await core.coupons.create({ code: 'other', discountType: 'percent', amount: '5.0000' });
     await core.cart.applyCoupon('c4', 'solo');
     await expect(core.cart.applyCoupon('c4', 'other')).rejects.toThrow(/not applicable/);

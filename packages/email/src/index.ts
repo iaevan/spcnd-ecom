@@ -1,16 +1,16 @@
 import {
-  customerCreated,
   EMAIL_SERVICE,
   EMAIL_TRANSPORT,
   type EmailTransport,
   LOGGER,
-  newCustomerNote,
   ORDER_SERVICE,
-  orderPartiallyRefunded,
+  SETTINGS_SERVICE,
+  customerCreated,
+  newCustomerNote,
   orderFullyRefunded,
+  orderPartiallyRefunded,
   orderStatusChanged,
   resetPasswordNotification,
-  SETTINGS_SERVICE,
 } from '@spacendigital/core';
 import { defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { DbEmailService } from './service.js';
@@ -18,7 +18,12 @@ import { ConsoleTransport } from './transports.js';
 
 export { EMAIL_TEMPLATES, type EmailTemplateId } from './templates/definitions.js';
 export { DbEmailService, type TemplateSettings } from './service.js';
-export { ConsoleTransport, ResendTransport, SendGridTransport, SmtpTransport } from './transports.js';
+export {
+  ConsoleTransport,
+  ResendTransport,
+  SendGridTransport,
+  SmtpTransport,
+} from './transports.js';
 
 /**
  * Email plugin (RESUME step 8): registers the EmailService (console transport
@@ -46,6 +51,7 @@ export const EmailPlugin = defineSpcndPlugin({
     });
     const emails = () => container.resolve(EMAIL_SERVICE);
     const orders = () => container.resolve(ORDER_SERVICE);
+    const settings = () => container.resolve(SETTINGS_SERVICE);
 
     bus.on(orderStatusChanged, async ({ orderId, from, to }) => {
       // Merchant "new order": pending/failed → processing|completed|on-hold, once.
@@ -68,8 +74,10 @@ export const EmailPlugin = defineSpcndPlugin({
       if (to === 'processing') {
         await emails().sendTransactional('customer_processing_order', { orderId });
       }
-      if (to === 'completed') await emails().sendTransactional('customer_completed_order', { orderId });
-      if (to === 'cancelled') await emails().sendTransactional('customer_cancelled_order', { orderId });
+      if (to === 'completed')
+        await emails().sendTransactional('customer_completed_order', { orderId });
+      if (to === 'cancelled')
+        await emails().sendTransactional('customer_cancelled_order', { orderId });
     });
 
     bus.on(orderFullyRefunded, async ({ orderId }) => {
@@ -87,12 +95,15 @@ export const EmailPlugin = defineSpcndPlugin({
         customerName: customer.firstName || customer.displayName,
       });
     });
-    bus.on(resetPasswordNotification, async ({ customer }) => {
-      // TODO:security-blocked — SECURITY_WORK item S4: reset link generation
-      // lives in the auth package; the template sends without a URL until then.
+    bus.on(resetPasswordNotification, async ({ customer, resetKey }) => {
+      // The auth package generates the key; the link points at the store's
+      // lost-password page, which posts it back to /api/v1/auth/reset-password.
+      const storeUrl = (await settings().getString('store_url')).replace(/\/+$/, '');
+      const resetUrl = `${storeUrl}/lost-password?key=${encodeURIComponent(resetKey)}&id=${customer.id}`;
       await emails().sendTransactional('customer_reset_password', {
         to: customer.email,
         customerName: customer.firstName || customer.displayName,
+        extra: { resetUrl },
       });
     });
   },

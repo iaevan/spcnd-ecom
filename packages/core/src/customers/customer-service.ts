@@ -130,7 +130,10 @@ export class CustomerService {
     const s = db.schema;
     const email = input.email.trim().toLowerCase();
     if (!email.includes('@')) {
-      throw new SpcndError(`"${input.email}" is not a valid email address`, 'registration-error-invalid-email');
+      throw new SpcndError(
+        `"${input.email}" is not a valid email address`,
+        'registration-error-invalid-email',
+      );
     }
     if (await this.findByEmail(email)) {
       throw new SpcndError(
@@ -147,13 +150,17 @@ export class CustomerService {
         lastName: input.lastName ?? '',
         displayName:
           input.displayName ??
-          ([input.firstName, input.lastName].filter(Boolean).join(' ') || email.split('@')[0] || email),
+          ([input.firstName, input.lastName].filter(Boolean).join(' ') ||
+            email.split('@')[0] ||
+            email),
         username: input.username ?? email.split('@')[0],
         role: input.role ?? 'customer',
         dateCreated: now,
         dateModified: now,
       });
-      const row = (await tx.drizzle.select().from(s.customers).where(eq(s.customers.email, email)))[0];
+      const row = (
+        await tx.drizzle.select().from(s.customers).where(eq(s.customers.email, email))
+      )[0];
       if (!row) throw new SpcndError('Customer insert failed', 'customer_insert_failed', 500);
       if (input.billing) await this.writeAddress(tx, row.id, 'billing', input.billing);
       if (input.shipping) await this.writeAddress(tx, row.id, 'shipping', input.shipping);
@@ -201,9 +208,9 @@ export class CustomerService {
    * Guest→registered conversion (WC checkout "create an account"): persists
    * the customer row from the guest's checkout data only.
    *
-   * TODO:security-blocked — see docs/SECURITY_WORK.md item S4: the credential
-   * creation/binding step is deferred to @spacendigital/auth; until it lands the
-   * row carries an empty password_hash and cannot authenticate.
+   * The row carries an empty password_hash and cannot authenticate; the owner
+   * claims it through @spacendigital/auth's emailed password-reset flow (or
+   * registers with AuthService.register before checkout).
    */
   async registerFromGuest(input: {
     email: string;
@@ -237,13 +244,19 @@ export class CustomerService {
     const rows = await db.drizzle
       .select()
       .from(s.customerAddresses)
-      .where(and(eq(s.customerAddresses.customerId, customerId), eq(s.customerAddresses.type, type)));
+      .where(
+        and(eq(s.customerAddresses.customerId, customerId), eq(s.customerAddresses.type, type)),
+      );
     const row = rows[0];
     if (!row) return { ...EMPTY_ADDRESS };
     return toAddress(row);
   }
 
-  async setAddress(customerId: number, type: AddressType, address: Partial<Address>): Promise<void> {
+  async setAddress(
+    customerId: number,
+    type: AddressType,
+    address: Partial<Address>,
+  ): Promise<void> {
     const { db, bus } = this.deps;
     await this.get(customerId);
     await db.transaction(async (tx) => this.writeAddress(tx, customerId, type, address));
@@ -261,7 +274,9 @@ export class CustomerService {
     const existing = await tx.drizzle
       .select({ id: s.customerAddresses.id })
       .from(s.customerAddresses)
-      .where(and(eq(s.customerAddresses.customerId, customerId), eq(s.customerAddresses.type, type)));
+      .where(
+        and(eq(s.customerAddresses.customerId, customerId), eq(s.customerAddresses.type, type)),
+      );
     const values = {
       firstName: address.firstName ?? '',
       lastName: address.lastName ?? '',

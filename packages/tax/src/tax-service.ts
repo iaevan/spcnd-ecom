@@ -1,10 +1,10 @@
 import {
-  filterFindRates,
   type MatchedTaxRate,
-  postcodeLocationMatches,
   type SettingsService,
   type TaxLocation,
   type TaxService,
+  filterFindRates,
+  postcodeLocationMatches,
 } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
@@ -43,7 +43,7 @@ export class DbTaxService implements TaxService {
 
   /** §7.3 find_rates: match, specificity-sort, one rate per priority. */
   async findRates(location: TaxLocation, taxClass: string): Promise<MatchedTaxRate[]> {
-    const { db, bus } = this.deps;
+    const { db } = this.deps;
     const s = db.schema;
     const country = (location.country || '').toUpperCase();
     const state = (location.state || '').toUpperCase();

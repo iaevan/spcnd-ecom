@@ -1,6 +1,6 @@
 import { Badge, EmptyState, Table } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
-import { api, type ReviewRow } from '../api.js';
+import { type ReviewRow, api } from '../api.js';
 
 export function ReviewsPage() {
   const reviews = useQuery({
@@ -19,7 +19,11 @@ export function ReviewsPage() {
                 <td className="px-3 py-2">{'★'.repeat(r.rating)}</td>
                 <td className="max-w-md truncate px-3 py-2 text-zinc-600">{r.content}</td>
                 <td className="px-3 py-2">
-                  <Badge tone={r.status === 'approved' ? 'green' : r.status === 'pending' ? 'amber' : 'red'}>
+                  <Badge
+                    tone={
+                      r.status === 'approved' ? 'green' : r.status === 'pending' ? 'amber' : 'red'
+                    }
+                  >
                     {r.status}
                   </Badge>
                 </td>

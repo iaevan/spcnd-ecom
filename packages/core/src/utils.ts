@@ -4,7 +4,7 @@ export function slugify(input: string): string {
   return input
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/\p{M}/gu, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 200);
@@ -29,12 +29,22 @@ export function stableHash(input: string): string {
 
 const KEY_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-/** Cryptographically-random string (WebCrypto, edge-safe). */
+/**
+ * Cryptographically-random string (WebCrypto, edge-safe). Uses rejection
+ * sampling so every alphabet character is equally likely (no modulo bias).
+ */
 export function randomString(length: number, alphabet = KEY_ALPHABET): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
+  const limit = 256 - (256 % alphabet.length);
   let out = '';
-  for (const b of bytes) out += alphabet[b % alphabet.length];
+  while (out.length < length) {
+    const bytes = new Uint8Array(Math.max(16, (length - out.length) * 2));
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) {
+      if (b >= limit) continue;
+      out += alphabet[b % alphabet.length];
+      if (out.length === length) break;
+    }
+  }
   return out;
 }
 
@@ -47,24 +57,68 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-/** HMAC-SHA256, base64 — webhook signatures + session cookies (edge-safe). */
-export async function hmacSha256Base64(secret: string, payload: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
+const encoder = new TextEncoder();
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** URL-safe base64 without padding (RFC 4648 §5). */
+export function base64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** `n` cryptographically-random bytes, URL-safe base64 encoded (session/reset tokens). */
+export function randomToken(n = 32): string {
+  const bytes = new Uint8Array(n);
+  crypto.getRandomValues(bytes);
+  return base64Url(bytes);
+}
+
+async function hmacKey(
+  secret: string,
+): Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>>> {
+  return crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(secret),
+    encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   );
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
-  return btoa(String.fromCharCode(...new Uint8Array(sig)));
 }
 
+/**
+ * HMAC-SHA256 of `payload` keyed with `secret`, base64 encoded. This is the
+ * exact `X-WC-Webhook-Signature` encoding (`base64_encode(hash_hmac('sha256',
+ * $payload, $secret, true))`) and the session-cookie integrity tag.
+ */
+export async function hmacSha256Base64(secret: string, payload: string): Promise<string> {
+  const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), encoder.encode(payload));
+  return bytesToBase64(new Uint8Array(sig));
+}
+
+/** HMAC-SHA256, lowercase hex (Stripe-style signatures, WC `hash_hmac` default). */
+export async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
+  const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), encoder.encode(payload));
+  return bytesToHex(new Uint8Array(sig));
+}
+
+/** SHA-256, lowercase hex (api-key and token storage at rest). */
 export async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));
+  return bytesToHex(new Uint8Array(digest));
 }
 
+/**
+ * Constant-time string comparison. Length differences return false
+ * immediately (lengths are not secret for fixed-format tags/hashes).
+ */
 export function timingSafeEqualStr(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

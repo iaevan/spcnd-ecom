@@ -133,7 +133,7 @@ export const media = pgTable(
     fileSize: bigint('file_size', { mode: 'number' }),
     dateCreated: ts('date_created').notNull(),
   },
-  (t) => [check('media_source_chk', sql.raw(`"source" IN (${inList(MEDIA_SOURCES)})`))],
+  (_t) => [check('media_source_chk', sql.raw(`"source" IN (${inList(MEDIA_SOURCES)})`))],
 );
 
 export const mediaLinks = pgTable(

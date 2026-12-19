@@ -90,7 +90,12 @@ export function catalogRoutes() {
   app.post('/products-categories', async (c) => {
     const core = c.get('core');
     const s = core.db.schema;
-    const body = (await c.req.json()) as { name: string; slug?: string; parentId?: number | null; description?: string };
+    const body = (await c.req.json()) as {
+      name: string;
+      slug?: string;
+      parentId?: number | null;
+      description?: string;
+    };
     const slug = body.slug ?? body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     await core.db.drizzle.insert(s.productCategories).values({
       name: body.name,
@@ -101,7 +106,10 @@ export function catalogRoutes() {
       sortOrder: 0,
     });
     const rows = await core.db.drizzle.select().from(s.productCategories);
-    return c.json(rows.find((r) => r.slug === slug), 201);
+    return c.json(
+      rows.find((r) => r.slug === slug),
+      201,
+    );
   });
 
   app.get('/products-tags', async (c) => {
@@ -116,7 +124,10 @@ export function catalogRoutes() {
     const slug = body.slug ?? body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     await core.db.drizzle.insert(s.productTags).values({ name: body.name, slug, description: '' });
     const rows = await core.db.drizzle.select().from(s.productTags);
-    return c.json(rows.find((r) => r.slug === slug), 201);
+    return c.json(
+      rows.find((r) => r.slug === slug),
+      201,
+    );
   });
 
   app.get('/products-reviews', async (c) => {

@@ -1,13 +1,13 @@
 import { Money } from '@spacendigital/types';
 import { describe, expect, it } from 'vitest';
-import { createTestCore, seedProduct, US_BILLING } from './helpers.js';
+import { US_BILLING, createTestCore, seedProduct } from './helpers.js';
 
 describe('CheckoutService', () => {
   it('rejects an empty cart and collects validation errors', async () => {
     const core = await createTestCore();
-    await expect(
-      core.checkout.processCheckout('empty', { billing: US_BILLING }),
-    ).rejects.toThrow(/session has expired/);
+    await expect(core.checkout.processCheckout('empty', { billing: US_BILLING })).rejects.toThrow(
+      /session has expired/,
+    );
 
     const product = await seedProduct(core);
     await core.cart.addToCart('chk1', { productId: product.id });
@@ -16,6 +16,34 @@ describe('CheckoutService', () => {
         billing: { ...US_BILLING, email: 'not-an-email', country: 'XX', postcode: '' },
       }),
     ).rejects.toThrow(/valid billing email.*|not a valid country/);
+    await core.close();
+  });
+
+  it('validates per-country fields, states and postcodes (S8 locale)', async () => {
+    const core = await createTestCore();
+    const product = await seedProduct(core);
+    await core.cart.addToCart('loc1', { productId: product.id });
+    await expect(
+      core.checkout.processCheckout('loc1', { billing: { ...US_BILLING, state: 'Atlantis' } }),
+    ).rejects.toThrow(/Billing State is not valid/);
+    await expect(
+      core.checkout.processCheckout('loc1', { billing: { ...US_BILLING, postcode: '123' } }),
+    ).rejects.toThrow(/Billing ZIP Code is not a valid postcode/);
+    await expect(
+      core.checkout.processCheckout('loc1', { billing: { ...US_BILLING, state: '' } }),
+    ).rejects.toThrow(/Billing State is a required field/);
+    // Germany hides the state; a full name for a US state is normalised to its code.
+    const de = await core.checkout.processCheckout('loc1', {
+      billing: { ...US_BILLING, country: 'DE', state: '', postcode: '10115', city: 'Berlin' },
+      paymentMethod: 'cod',
+    });
+    expect(de.order.billingState).toBe('');
+    await core.cart.addToCart('loc2', { productId: product.id });
+    const us = await core.checkout.processCheckout('loc2', {
+      billing: { ...US_BILLING, state: 'California' },
+      paymentMethod: 'cod',
+    });
+    expect(us.order.billingState).toBe('CA');
     await core.close();
   });
 

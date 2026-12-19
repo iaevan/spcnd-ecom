@@ -1,19 +1,19 @@
 import type { DbConfig, SpcndDb } from '@spacendigital/db';
 import {
   Container,
-  createToken,
   type PluginHost,
   type SpcndPlugin,
-  setupPlugins,
   TypedBus,
+  createToken,
+  setupPlugins,
 } from '@spacendigital/plugin-system';
+import { MemoryCacheAdapter } from './cache/memory-cache.js';
 import { CartService } from './cart/cart-service.js';
 import { ProductService } from './catalog/product-service.js';
 import { CheckoutService } from './checkout/checkout-service.js';
 import { CouponService } from './coupons/coupon-service.js';
 import { CustomerService } from './customers/customer-service.js';
 import { DownloadService } from './downloads/download-service.js';
-import { MemoryCacheAdapter } from './cache/memory-cache.js';
 import {
   afterRegisterPostType,
   afterRegisterTaxonomy,
@@ -33,22 +33,25 @@ import {
   ANALYTICS_SYNC,
   CACHE_ADAPTER,
   type CacheAdapter,
+  INBOUND_WEBHOOKS,
   LOGGER,
-  type Logger,
   type LogLevel,
+  type Logger,
   MEDIA_ADAPTER,
   type MediaAdapter,
+  PAYMENT_SERVICE,
   QUEUE_ADAPTER,
   type QueueAdapter,
   SEARCH_ADAPTER,
-  type SearchAdapter,
   SESSION_STORE,
-  type SessionStore,
   SHIPPING_SERVICE,
+  type SearchAdapter,
+  type SessionStore,
   TAX_SERVICE,
 } from './services/interfaces.js';
-import { MemorySessionStore } from './sessions/session-service.js';
+import { DbSessionStore } from './sessions/session-service.js';
 import { SettingsService } from './settings/service.js';
+import { WebhookService, type WebhookServiceDeps } from './webhooks/webhook-service.js';
 
 /** DI tokens for the core services (plugins resolve these from the container). */
 export const SPCND_DB = createToken<SpcndDb>('SpcndDb');
@@ -61,6 +64,7 @@ export const CHECKOUT_SERVICE = createToken<CheckoutService>('CheckoutService');
 export const MEDIA_SERVICE = createToken<MediaService>('MediaService');
 export const DOWNLOAD_SERVICE = createToken<DownloadService>('DownloadService');
 export const SETTINGS_SERVICE = createToken<SettingsService>('SettingsService');
+export const WEBHOOK_SERVICE = createToken<WebhookService>('WebhookService');
 
 export interface SpcndCoreConfig {
   /** A connected SpcndDb or a lazy DbConfig from @spacendigital/db. */
@@ -84,6 +88,13 @@ export interface SpcndCoreConfig {
   logger?: Logger;
   /** Platform capabilities for plugin gating, e.g. 'node:fs'. */
   capabilities?: string[];
+  /** Public store URL (webhook X-WC-Webhook-Source, absolute links). */
+  siteUrl?: string;
+  /** Outbound webhook options (custom fetch, dev-only private hosts, timeout). */
+  webhooks?: Pick<
+    WebhookServiceDeps,
+    'fetch' | 'allowPrivateHosts' | 'timeoutMs' | 'payloadBuilder'
+  >;
 }
 
 export interface SpcndCore {
@@ -100,6 +111,7 @@ export interface SpcndCore {
   checkout: CheckoutService;
   media: MediaService;
   downloads: DownloadService;
+  webhooks: WebhookService;
   sessions: SessionStore;
   cache: CacheAdapter;
   queue: QueueAdapter;
@@ -146,7 +158,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   const settings = new SettingsService(db);
   const jobs = new ScheduledJobs();
 
-  const sessions = config.sessionStore ?? new MemorySessionStore();
+  const sessions = config.sessionStore ?? new DbSessionStore(db);
   const cache = config.cacheAdapter ?? new MemoryCacheAdapter();
   const queue = config.queueAdapter ?? new MemoryQueueAdapter();
   const search = config.searchAdapter ?? new DbSearchAdapter(db);
@@ -159,6 +171,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   container.register(SEARCH_ADAPTER, search);
   if (config.mediaAdapter) container.register(MEDIA_ADAPTER, config.mediaAdapter);
   container.register(SETTINGS_SERVICE, settings);
+  container.register(INBOUND_WEBHOOKS, new Map());
 
   // Base services plugins may want during setup.
   const products = new ProductService({ db, bus, settings });
@@ -198,6 +211,8 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     tax,
     analytics,
   });
+  container.register(CART_SERVICE, cart);
+  container.register(ORDER_SERVICE, orders);
   const checkout = new CheckoutService({
     db,
     bus,
@@ -207,6 +222,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     orders,
     customers,
     coupons,
+    payments: container.tryResolve(PAYMENT_SERVICE),
   });
   const media = new MediaService({ db, adapter: config.mediaAdapter });
   const downloads = new DownloadService({
@@ -217,11 +233,19 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     products,
     media: config.mediaAdapter,
   });
-  container.register(CART_SERVICE, cart);
-  container.register(ORDER_SERVICE, orders);
   container.register(CHECKOUT_SERVICE, checkout);
   container.register(MEDIA_SERVICE, media);
   container.register(DOWNLOAD_SERVICE, downloads);
+  const webhooks = new WebhookService({
+    db,
+    bus,
+    queue,
+    log,
+    siteUrl: config.siteUrl,
+    ...config.webhooks,
+  });
+  webhooks.attach();
+  container.register(WEBHOOK_SERVICE, webhooks);
 
   // Download permissions follow paid statuses (grant-after-payment setting).
   bus.on(orderStatusChanged, async ({ order }) => {
@@ -231,6 +255,15 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   });
 
   for (const job of retentionJobs(db, settings)) jobs.register(job);
+  if (sessions instanceof DbSessionStore) {
+    jobs.register({
+      name: 'sessions.cleanup',
+      schedule: '0 */12 * * *',
+      run: async () => {
+        await sessions.cleanupExpired();
+      },
+    });
+  }
   const memoryQueue = queue instanceof MemoryQueueAdapter ? queue : null;
   if (memoryQueue) {
     jobs.register({
@@ -263,6 +296,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     checkout,
     media,
     downloads,
+    webhooks,
     sessions,
     cache,
     queue,

@@ -1,4 +1,6 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
+import { auth, session } from './api.js';
 
 const NAV = [
   { to: '/', label: 'Dashboard', end: true },
@@ -11,10 +13,14 @@ const NAV = [
   { to: '/shipping', label: 'Shipping' },
   { to: '/settings', label: 'Settings' },
   { to: '/webhooks', label: 'Webhooks' },
+  { to: '/api-keys', label: 'REST API keys' },
   { to: '/system-status', label: 'System status' },
 ];
 
 export function App() {
+  const navigate = useNavigate();
+  const me = useQuery({ queryKey: ['me'], queryFn: auth.me, enabled: Boolean(session.token) });
+  if (!session.token) return <Navigate to="/login" replace />;
   return (
     <div className="flex min-h-screen">
       <aside className="w-56 shrink-0 border-r border-zinc-200 bg-white">
@@ -40,6 +46,21 @@ export function App() {
             </NavLink>
           ))}
         </nav>
+        <div className="border-t border-zinc-100 p-4 text-xs text-zinc-500">
+          <p className="truncate" title={me.data?.email}>
+            {me.data?.displayName ?? me.data?.email ?? '…'}
+          </p>
+          <button
+            type="button"
+            className="mt-1 text-violet-700 hover:underline"
+            onClick={async () => {
+              await auth.logout();
+              navigate('/login', { replace: true });
+            }}
+          >
+            Sign out
+          </button>
+        </div>
       </aside>
       <main className="min-w-0 flex-1 p-6">
         <Outlet />

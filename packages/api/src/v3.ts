@@ -1,4 +1,5 @@
 import {
+  type SerializerContext,
   loadOrderRelations,
   loadProductRelations,
   serializeCoupon,
@@ -6,19 +7,19 @@ import {
   serializeOrder,
   serializeProduct,
   serializeReview,
-  type SerializerContext,
 } from '@spacendigital/compat-wc';
 import type { SpcndCore } from '@spacendigital/core';
 import type { Context } from 'hono';
-import { createRouter, devTrustAllAuth, intParam, pageQuery, setListHeaders } from './shared.js';
+import { createRouter, intParam, pageQuery, setListHeaders } from './shared.js';
 
 /**
  * /api/v3 — WC-shaped REST (spec §6.1): compat-wc serializers, X-WP-Total /
  * X-WP-TotalPages / Link headers, and batch {create,update,delete} on the
- * CRUD controllers. Auth is the S6 dev-trust middleware until api-keys land.
+ * CRUD controllers. Auth (session bearer or ck/cs API key) is applied by
+ * createApi.
  */
 
-async function ctxFor(core: SpcndCore): Promise<SerializerContext> {
+export async function ctxFor(core: SpcndCore): Promise<SerializerContext> {
   return {
     storeUrl: await core.settings.getString('store_url'),
     currency: await core.settings.getString('currency'),
@@ -73,7 +74,6 @@ function batchHandler(handlers: {
 
 export function createRestV3() {
   const app = createRouter();
-  app.use('*', devTrustAllAuth());
 
   // --- Products -------------------------------------------------------------
   app.get('/products', async (c) => {
@@ -141,11 +141,19 @@ export function createRestV3() {
     batchHandler({
       create: async (core, body) => {
         const product = await core.products.create(mapWcProductBody(body) as never);
-        return serializeProduct(product, await loadProductRelations(core, product), await ctxFor(core));
+        return serializeProduct(
+          product,
+          await loadProductRelations(core, product),
+          await ctxFor(core),
+        );
       },
       update: async (core, id, body) => {
         const product = await core.products.update(id, mapWcProductBody(body));
-        return serializeProduct(product, await loadProductRelations(core, product), await ctxFor(core));
+        return serializeProduct(
+          product,
+          await loadProductRelations(core, product),
+          await ctxFor(core),
+        );
       },
       delete: async (core, id) => {
         const product = await core.products.get(id);
@@ -174,6 +182,15 @@ export function createRestV3() {
     return c.json(out);
   });
 
+  app.post('/orders', async (c) => {
+    const core = c.get('core');
+    const order = await createWcOrder(core, (await c.req.json()) as Record<string, unknown>);
+    return c.json(
+      serializeOrder(order, await loadOrderRelations(core, order), await ctxFor(core)),
+      201,
+    );
+  });
+
   app.get('/orders/:id', async (c) => {
     const core = c.get('core');
     const order = await core.orders.get(intParam(c, 'id'));
@@ -183,7 +200,11 @@ export function createRestV3() {
   app.put('/orders/:id', async (c) => {
     const core = c.get('core');
     const id = intParam(c, 'id');
-    const body = (await c.req.json()) as { status?: string; set_paid?: boolean; transaction_id?: string };
+    const body = (await c.req.json()) as {
+      status?: string;
+      set_paid?: boolean;
+      transaction_id?: string;
+    };
     if (body.status) await core.orders.setStatus(id, body.status as never, undefined, true);
     if (body.set_paid) await core.orders.paymentComplete(id, body.transaction_id);
     const order = await core.orders.get(id);
@@ -193,7 +214,10 @@ export function createRestV3() {
   app.post(
     '/orders/batch',
     batchHandler({
-      create: async (core) => ({ error: 'order creation via v3 batch is not supported yet' }),
+      create: async (core, body) => {
+        const order = await createWcOrder(core, body);
+        return serializeOrder(order, await loadOrderRelations(core, order), await ctxFor(core));
+      },
       update: async (core, id, body) => {
         if (body.status) await core.orders.setStatus(id, body.status as never, undefined, true);
         const order = await core.orders.get(id);
@@ -335,4 +359,65 @@ function mapWcProductBody(body: Record<string, unknown>): Record<string, unknown
   if (Array.isArray(body.upsell_ids)) out.upsellIds = body.upsell_ids;
   if (Array.isArray(body.cross_sell_ids)) out.crosssellIds = body.cross_sell_ids;
   return out;
+}
+
+type WcBody = Record<string, unknown>;
+
+function wcAddress(input: unknown): Record<string, string> | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const a = input as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  const out: Record<string, string | undefined> = {
+    firstName: str(a.first_name),
+    lastName: str(a.last_name),
+    company: str(a.company),
+    address1: str(a.address_1),
+    address2: str(a.address_2),
+    city: str(a.city),
+    state: str(a.state),
+    postcode: str(a.postcode),
+    country: str(a.country),
+    email: str(a.email),
+    phone: str(a.phone),
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as Record<
+    string,
+    string
+  >;
+}
+
+/** WC REST `POST /orders`: create, add line items, recalculate, optionally mark paid. */
+async function createWcOrder(core: SpcndCore, body: WcBody) {
+  const lineItems = Array.isArray(body.line_items) ? (body.line_items as WcBody[]) : [];
+  const order = await core.orders.create({
+    status: typeof body.status === 'string' ? (body.status as never) : undefined,
+    currency: typeof body.currency === 'string' ? body.currency : undefined,
+    customerId:
+      typeof body.customer_id === 'number' && body.customer_id > 0 ? body.customer_id : null,
+    billing: wcAddress(body.billing),
+    shipping: wcAddress(body.shipping),
+    paymentMethod: typeof body.payment_method === 'string' ? body.payment_method : undefined,
+    paymentMethodTitle:
+      typeof body.payment_method_title === 'string' ? body.payment_method_title : undefined,
+    transactionId: typeof body.transaction_id === 'string' ? body.transaction_id : undefined,
+    customerNote: typeof body.customer_note === 'string' ? body.customer_note : undefined,
+    createdVia: 'rest-api',
+  });
+  for (const line of lineItems) {
+    const toMoney = (v: unknown) =>
+      typeof v === 'string' && v !== '' ? Number(v).toFixed(4) : undefined;
+    await core.orders.addProduct(order.id, Number(line.product_id), Number(line.quantity ?? 1), {
+      variationId: line.variation_id ? Number(line.variation_id) : null,
+      subtotal: toMoney(line.subtotal),
+      total: toMoney(line.total),
+    });
+  }
+  await core.orders.calculateTotals(order.id);
+  if (body.set_paid === true) {
+    await core.orders.paymentComplete(
+      order.id,
+      typeof body.transaction_id === 'string' ? body.transaction_id : undefined,
+    );
+  }
+  return core.orders.get(order.id);
 }

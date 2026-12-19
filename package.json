@@ -17,8 +17,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "turbo run test",
-    "test:integration": "vitest run --project integration",
-    "test:compat": "vitest run --project compat",
+    "test:integration": "pnpm --filter @spacendigital/tests-integration test",
+    "test:compat": "pnpm --filter @spacendigital/tests-compat test",
     "test:e2e": "pnpm --filter @spacendigital/demo test:e2e",
     "db:generate": "pnpm --filter @spacendigital/db db:generate",
     "db:push": "pnpm --filter @spacendigital/db db:push",
@@ -35,11 +35,6 @@
     "vitest": "^3.1.4"
   },
   "pnpm": {
-    "onlyBuiltDependencies": [
-      "@biomejs/biome",
-      "better-sqlite3",
-      "esbuild",
-      "sharp"
-    ]
+    "onlyBuiltDependencies": ["@biomejs/biome", "better-sqlite3", "esbuild", "sharp"]
   }
 }
