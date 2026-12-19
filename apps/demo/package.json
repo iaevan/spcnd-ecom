@@ -16,7 +16,7 @@
     "@spacendigital/astro": "workspace:*",
     "@spacendigital/db": "workspace:*",
     "astro": "^5.1.0",
-    "better-sqlite3": "^11.10.0",
+    "better-sqlite3": "^13.2.0",
     "hono": "^4.6.14",
     "spcnd-ecom": "workspace:*"
   },

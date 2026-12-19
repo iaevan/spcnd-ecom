@@ -80,6 +80,11 @@ pnpm depcruise         # enforces the package dependency rules
 pnpm test:e2e          # Playwright against apps/demo (needs a Chromium install)
 ```
 
+Use Node 22 or newer (`.nvmrc` pins 22). If `pnpm install` fails on `better-sqlite3`,
+run `pnpm install --reporter=append-only` to see the real error. Usually there is no prebuilt
+binary for your Node version and the source build needs Xcode's command line tools
+(`xcode-select --install` on macOS); switching to Node 22 (`nvm use`) also avoids the build.
+
 Postgres and MySQL integration runs need `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL`
 pointing at empty databases.
 

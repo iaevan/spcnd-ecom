@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@spacendigital/types": "workspace:*",
-    "better-sqlite3": "^11.10.0",
+    "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.44.2",
     "mysql2": "^3.14.1",
     "pg": "^8.16.0"
