@@ -203,6 +203,8 @@ export const WC_FILTER_ALIASES: Record<string, string> = {
   woocommerce_product_is_taxable: 'product.is_taxable',
   woocommerce_is_sold_individually: 'product.is_sold_individually',
   woocommerce_get_price_html: 'product.price_html',
+  woocommerce_product_get_price: 'product.get_price',
+  woocommerce_product_variation_get_price: 'product.get_price',
   woocommerce_get_product_id_by_sku: 'product.id_by_sku',
   woocommerce_file_download_path: 'product.file_download_path',
 };

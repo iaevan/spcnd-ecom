@@ -566,6 +566,48 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  tests/compat:
+    devDependencies:
+      '@spacendigital/compat-wc':
+        specifier: workspace:*
+        version: link:../../packages/compat-wc
+      '@spacendigital/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@spacendigital/payments':
+        specifier: workspace:*
+        version: link:../../packages/payments
+      '@spacendigital/plugin-system':
+        specifier: workspace:*
+        version: link:../../packages/plugin-system
+      spcnd-ecom:
+        specifier: workspace:*
+        version: link:../../packages/spcnd-ecom
+      vitest:
+        specifier: ^3.1.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.1)
+
+  tests/integration:
+    devDependencies:
+      '@spacendigital/compat-wc':
+        specifier: workspace:*
+        version: link:../../packages/compat-wc
+      '@spacendigital/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@spacendigital/payments':
+        specifier: workspace:*
+        version: link:../../packages/payments
+      '@spacendigital/plugin-system':
+        specifier: workspace:*
+        version: link:../../packages/plugin-system
+      spcnd-ecom:
+        specifier: workspace:*
+        version: link:../../packages/spcnd-ecom
+      vitest:
+        specifier: ^3.1.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.1)
+
 packages:
 
   '@astrojs/compiler@2.13.1':

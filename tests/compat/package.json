@@ -1,0 +1,17 @@
+{
+  "name": "@spacendigital/tests-compat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@spacendigital/compat-wc": "workspace:*",
+    "@spacendigital/db": "workspace:*",
+    "@spacendigital/payments": "workspace:*",
+    "@spacendigital/plugin-system": "workspace:*",
+    "spcnd-ecom": "workspace:*",
+    "vitest": "^3.1.4"
+  }
+}

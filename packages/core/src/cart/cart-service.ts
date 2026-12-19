@@ -30,6 +30,7 @@ import {
   filterCartId,
   filterCartNeedsPayment,
   filterCartNeedsShipping,
+  filterProductGetPrice,
   filterProductIsSoldIndividually,
 } from '../events.js';
 import type {
@@ -668,7 +669,9 @@ export class CartService {
         continue;
       }
       const source = variationRow ?? product;
-      const { price, onSale } = products.resolveActivePrice(source);
+      const resolved = products.resolveActivePrice(source);
+      const onSale = resolved.onSale;
+      const price = await this.deps.bus.applyFilters(filterProductGetPrice, resolved.price, source);
       keep.push(line);
       lines.push({
         ...line,

@@ -400,6 +400,14 @@ export const filterPaymentSuccessfulResult = defineFilter<Record<string, unknown
 export const filterProductIsOnSale = defineFilter<boolean, [Product | ProductVariation]>(
   'product.is_on_sale',
 );
+/**
+ * The active price a product or variation sells at, as a DB money string
+ * (WC `woocommerce_product_get_price` / `woocommerce_product_variation_get_price`).
+ * Applied wherever the cart prices a line, so dynamic-pricing plugins work.
+ */
+export const filterProductGetPrice = defineFilter<string, [Product | ProductVariation]>(
+  'product.get_price',
+);
 export const filterProductIsInStock = defineFilter<boolean, [Product]>('product.is_in_stock');
 export const filterProductIsPurchasable = defineFilter<boolean, [Product]>(
   'product.is_purchasable',

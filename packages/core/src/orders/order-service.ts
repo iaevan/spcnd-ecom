@@ -43,6 +43,7 @@ import {
   filterOrderNeedsPayment,
   filterOrderNumber,
   filterPaymentCompleteOrderStatus,
+  filterProductGetPrice,
   filterValidOrderStatusesForPayment,
   filterValidOrderStatusesForPaymentComplete,
   newCustomerNote,
@@ -296,6 +297,58 @@ export class OrderService {
     if (resumed) await bus.emit(resumeOrder, { orderId: created.id });
     else await bus.emit(orderNew, created);
     return created;
+  }
+
+  /**
+   * Add a product line to an existing order at the product's current price
+   * (WC `WC_Abstract_Order::add_product()`). Totals and taxes are not
+   * recalculated here; call `calculateTotals()` once all lines are in, as WC
+   * admin and the REST API do. `subtotal` / `total` override the line amounts
+   * (DB money strings for the whole line, not per unit).
+   */
+  async addProduct(
+    orderId: number,
+    productId: number,
+    quantity = 1,
+    options: { variationId?: number | null; subtotal?: string; total?: string } = {},
+  ): Promise<OrderItem> {
+    const { db, bus, products } = this.deps;
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new SpcndError('Quantity must be a positive whole number.', 'invalid_quantity', 400);
+    }
+    const order = await this.get(orderId);
+    const product = await products.get(productId);
+    const variation = options.variationId ? await products.getVariation(options.variationId) : null;
+    if (variation && variation.productId !== product.id) {
+      throw new SpcndError('Variation does not belong to this product.', 'invalid_variation', 400);
+    }
+    const source = variation ?? product;
+    const unit = await bus.applyFilters(
+      filterProductGetPrice,
+      products.resolveActivePrice(source).price ?? '0',
+      source,
+    );
+    const lineMinor = Money.fromDb(unit).minor * quantity;
+    const subtotal = options.subtotal ?? minorToDb(lineMinor);
+    const total = options.total ?? subtotal;
+    return db.transaction((tx) =>
+      this.insertItem(tx, {
+        orderId: order.id,
+        name: product.name,
+        type: 'line_item',
+        productId: product.id,
+        variationId: variation?.id ?? null,
+        quantity,
+        subtotal,
+        total,
+        subtotalTax: '0.0000',
+        totalTax: '0.0000',
+        taxClass: variation?.taxClass || product.taxClass,
+        taxStatus: variation?.taxStatus ?? product.taxStatus,
+        taxes: { total: {}, subtotal: {} },
+        metaData: [],
+      }),
+    );
   }
 
   private orderFields(input: CreateOrderInput): Partial<NewOrder> {
