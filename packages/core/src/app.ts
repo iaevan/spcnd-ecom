@@ -39,6 +39,7 @@ import {
   type Logger,
   MEDIA_ADAPTER,
   type MediaAdapter,
+  PAYMENT_SERVICE,
   QUEUE_ADAPTER,
   type QueueAdapter,
   SEARCH_ADAPTER,
@@ -210,6 +211,8 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     tax,
     analytics,
   });
+  container.register(CART_SERVICE, cart);
+  container.register(ORDER_SERVICE, orders);
   const checkout = new CheckoutService({
     db,
     bus,
@@ -219,6 +222,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     orders,
     customers,
     coupons,
+    payments: container.tryResolve(PAYMENT_SERVICE),
   });
   const media = new MediaService({ db, adapter: config.mediaAdapter });
   const downloads = new DownloadService({
@@ -229,8 +233,6 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     products,
     media: config.mediaAdapter,
   });
-  container.register(CART_SERVICE, cart);
-  container.register(ORDER_SERVICE, orders);
   container.register(CHECKOUT_SERVICE, checkout);
   container.register(MEDIA_SERVICE, media);
   container.register(DOWNLOAD_SERVICE, downloads);

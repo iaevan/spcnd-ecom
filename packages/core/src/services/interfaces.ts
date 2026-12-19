@@ -88,8 +88,30 @@ export interface ShippingService {
 
 export interface PaymentResult {
   result: 'success' | 'failure';
+  /** Off-site step (PayPal approval, 3-D Secure page, …). */
   redirect?: string;
   message?: string;
+  /** Data the client needs to finish payment (e.g. a Stripe client secret). */
+  data?: Record<string, unknown>;
+  /**
+   * True when the shopper still has to complete payment (redirect or client
+   * confirmation); the cart is kept and the order stays pending.
+   */
+  pending?: boolean;
+}
+
+export interface PaymentContext {
+  /** Customer placing the order, when logged in. */
+  customerId?: number | null;
+  /** Saved payment_tokens row to charge. */
+  paymentTokenId?: number;
+  /** Ask the gateway to save the payment method for reuse. */
+  savePaymentMethod?: boolean;
+  /** Gateway-specific fields posted with checkout (e.g. a Stripe pm_ id). */
+  fields?: Record<string, unknown>;
+  /** Where off-site gateways should send the shopper back to. */
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface PaymentGatewayInfo {
@@ -106,10 +128,16 @@ export interface PaymentGatewayInfo {
 
 export interface PaymentService {
   availableGateways(): Promise<PaymentGatewayInfo[]>;
-  processPayment(
+  processPayment(gatewayId: string, order: Order, context?: PaymentContext): Promise<PaymentResult>;
+  /**
+   * Gateway follow-up actions posted by the storefront after an off-site step
+   * (e.g. PayPal `capture` once the buyer approves).
+   */
+  handleAction?(
     gatewayId: string,
+    action: string,
     order: Order,
-    context?: Record<string, unknown>,
+    body: Record<string, unknown>,
   ): Promise<PaymentResult>;
   processRefund(
     gatewayId: string,

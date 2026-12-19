@@ -31,7 +31,8 @@
     "@spacendigital/types": "workspace:*",
     "drizzle-orm": "^0.44.2",
     "hono": "^4.6.14",
-    "@spacendigital/auth": "workspace:*"
+    "@spacendigital/auth": "workspace:*",
+    "@spacendigital/payments": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

@@ -1,5 +1,10 @@
-import type { OrderListQuery } from '@spacendigital/core';
-import type { OrderStatus } from '@spacendigital/types';
+import {
+  type CreateRefundInput,
+  type OrderListQuery,
+  PAYMENT_SERVICE,
+  SpcndError,
+} from '@spacendigital/core';
+import { Money, type OrderStatus } from '@spacendigital/types';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
 
 /** /api/v1 orders + notes + refunds + status transitions. */
@@ -87,8 +92,32 @@ export function orderRoutes() {
   });
 
   app.post('/orders/:id/refunds', async (c) => {
-    const body = await c.req.json();
-    return c.json(await c.get('core').orders.createRefund(intParam(c, 'id'), body), 201);
+    const core = c.get('core');
+    const id = intParam(c, 'id');
+    const body = (await c.req.json()) as CreateRefundInput & { apiRefund?: boolean };
+    const { apiRefund, ...input } = body;
+    if (apiRefund) {
+      // WC api_refund: charge the refund back through the order's gateway first;
+      // if the gateway refuses, no refund row is written.
+      const order = await core.orders.get(id);
+      const payments = core.container.tryResolve(PAYMENT_SERVICE);
+      if (!payments) throw new SpcndError('No payment service configured.', 'refund_failed', 400);
+      const result = await payments.processRefund(
+        order.paymentMethod,
+        order,
+        Money.fromDecimal(input.amount).minor,
+        input.reason,
+      );
+      if (!result.ok) {
+        throw new SpcndError(
+          result.message ?? 'The gateway refused the refund.',
+          'refund_failed',
+          400,
+        );
+      }
+      input.refundedPayment = true;
+    }
+    return c.json(await core.orders.createRefund(id, input), 201);
   });
 
   return app;

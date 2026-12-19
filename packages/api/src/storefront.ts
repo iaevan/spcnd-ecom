@@ -1,6 +1,7 @@
 import { AUTH_SERVICE, type AuthService } from '@spacendigital/auth';
 import {
   type CheckoutData,
+  PAYMENT_SERVICE,
   SessionCookieCodec,
   type SpcndCore,
   SpcndError,
@@ -8,6 +9,7 @@ import {
   migrateSession,
   randomString,
 } from '@spacendigital/core';
+import { PAYMENT_TOKENS, toPublicToken } from '@spacendigital/payments';
 import type { Context } from 'hono';
 import type { LoginThrottle } from './auth.js';
 import { type ApiEnv, createRouter } from './shared.js';
@@ -287,8 +289,76 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
       orderKey: result.orderKey,
       redirect: result.redirect,
       paymentRedirect: result.paymentRedirect,
+      paymentData: result.paymentData,
       removedCoupons: result.removedCoupons,
     });
+  });
+
+  // --- Payments ---------------------------------------------------------------
+
+  app.get('/payment-methods', async (c) => {
+    const payments = c.get('core').container.tryResolve(PAYMENT_SERVICE);
+    return c.json(payments ? await payments.availableGateways() : []);
+  });
+
+  /** Gateway follow-up after an off-site step, e.g. PayPal `capture`. */
+  app.post('/orders/:id/payment/:action', async (c) => {
+    const core = c.get('core');
+    const body = (await c.req.json().catch(() => ({}))) as { key?: string } & Record<
+      string,
+      unknown
+    >;
+    const order = await core.orders.find(Number(c.req.param('id')));
+    if (!order || !body.key || order.orderKey !== body.key) {
+      return c.json({ code: 'invalid_order_key', message: 'Invalid order key' }, 403);
+    }
+    const payments = core.container.tryResolve(PAYMENT_SERVICE);
+    if (!payments?.handleAction) {
+      return c.json({ code: 'unsupported', message: 'Payments are not configured.' }, 400);
+    }
+    const result = await payments.handleAction(
+      order.paymentMethod,
+      c.req.param('action'),
+      order,
+      body,
+    );
+    if (result.result !== 'success') {
+      return c.json({ code: 'payment_failed', message: result.message ?? 'Payment failed.' }, 400);
+    }
+    const current = await session(c);
+    await core.cart.emptyCart(current.key);
+    const fresh = await core.orders.get(order.id);
+    return c.json({ result: 'success', orderId: fresh.id, status: fresh.status });
+  });
+
+  /** Saved payment methods of the logged-in customer (WC my-account). */
+  app.get('/account/payment-methods', async (c) => {
+    const current = await session(c);
+    const tokens = c.get('core').container.tryResolve(PAYMENT_TOKENS);
+    if (current.customerId === null) {
+      return c.json({ code: 'not_logged_in', message: 'Not logged in.' }, 401);
+    }
+    return c.json(tokens ? (await tokens.list(current.customerId)).map(toPublicToken) : []);
+  });
+
+  app.post('/account/payment-methods/:id/default', async (c) => {
+    const current = await session(c);
+    const tokens = c.get('core').container.tryResolve(PAYMENT_TOKENS);
+    if (current.customerId === null || !tokens) {
+      return c.json({ code: 'not_logged_in', message: 'Not logged in.' }, 401);
+    }
+    await tokens.setDefault(Number(c.req.param('id')), current.customerId);
+    return c.json({ updated: true });
+  });
+
+  app.delete('/account/payment-methods/:id', async (c) => {
+    const current = await session(c);
+    const tokens = c.get('core').container.tryResolve(PAYMENT_TOKENS);
+    if (current.customerId === null || !tokens) {
+      return c.json({ code: 'not_logged_in', message: 'Not logged in.' }, 401);
+    }
+    await tokens.delete(Number(c.req.param('id')), current.customerId);
+    return c.json({ deleted: true });
   });
 
   app.get('/order-received/:id', async (c) => {

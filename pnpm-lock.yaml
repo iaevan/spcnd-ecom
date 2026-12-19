@@ -186,6 +186,9 @@ importers:
       '@spacendigital/db':
         specifier: workspace:*
         version: link:../db
+      '@spacendigital/payments':
+        specifier: workspace:*
+        version: link:../payments
       '@spacendigital/plugin-system':
         specifier: workspace:*
         version: link:../plugin-system

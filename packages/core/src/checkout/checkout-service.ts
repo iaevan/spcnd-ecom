@@ -1,6 +1,6 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
-import type { Address } from '@spacendigital/types';
+import { type Address, Money } from '@spacendigital/types';
 import type { CalculatedCart, CartService } from '../cart/cart-service.js';
 import type { CouponService } from '../coupons/coupon-service.js';
 import type { CustomerService } from '../customers/customer-service.js';
@@ -25,7 +25,7 @@ import {
 } from '../events.js';
 import { COUNTRIES, COUNTRIES_WITHOUT_POSTCODE } from '../i18n/countries.js';
 import type { OrderService } from '../orders/order-service.js';
-import type { SessionStore, TaxLocation } from '../services/interfaces.js';
+import type { PaymentService, SessionStore, TaxLocation } from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
 import { normalizePostcode } from '../utils.js';
 
@@ -38,6 +38,12 @@ export interface CheckoutData {
   shippingRateId?: string;
   customerNote?: string;
   createAccount?: boolean;
+  /** Saved payment method (payment_tokens id) to charge. */
+  paymentTokenId?: number;
+  /** Save the payment method used for future purchases. */
+  savePaymentMethod?: boolean;
+  /** Gateway-specific posted fields (e.g. Stripe payment method id). */
+  paymentFields?: Record<string, unknown>;
   termsAccepted?: boolean;
   customerIpAddress?: string;
   customerUserAgent?: string;
@@ -71,6 +77,8 @@ interface Deps {
   orders: OrderService;
   customers: CustomerService;
   coupons: CouponService;
+  /** Resolved from the container after plugin setup (PaymentsPlugin). */
+  payments?: PaymentService;
 }
 
 const AWAITING_SUFFIX = ':order_awaiting_payment';
@@ -80,10 +88,9 @@ const AWAITING_SUFFIX = ':order_awaiting_payment';
  * customer processing, order creation from the calculated cart with
  * cart-hash resume, and order finalization.
  *
- * TODO:security-blocked — see docs/SECURITY_WORK.md item S5: third-party
- * payment-gateway processing is not called here. Every checkout currently
- * takes the no-payment path (payment_complete immediately), which matches
- * configuration-only gateways like COD for the v1 demo.
+ * Orders that need payment go to the PaymentService gateway chosen at
+ * checkout (offline gateways, Stripe, PayPal, …); free orders and checkouts
+ * without a PaymentService finalize through the no-payment path.
  */
 export class CheckoutService {
   constructor(private readonly deps: Deps) {}
@@ -201,14 +208,67 @@ export class CheckoutService {
     });
 
     try {
-      /* TODO:security-blocked — see docs/SECURITY_WORK.md item S5 */
-      // Gateway processing (PaymentService.processPayment) is not wired yet;
-      // all checkouts finalize via the no-payment path below.
+      const payments = this.deps.payments;
+      const needsPayment = calculated.needsPayment && Money.fromDb(order.total).isPositive();
+      if (needsPayment && payments && data.paymentMethod) {
+        const result = await this.processOrderPayment(cartId, order, data, customerId);
+        return { ...result, removedCoupons: calculated.removedCoupons };
+      }
       const result = await this.processOrderWithoutPayment(cartId, order);
       return { ...result, removedCoupons: calculated.removedCoupons };
     } finally {
       for (const key of holdKeys) await this.deps.coupons.releaseHold(key);
     }
+  }
+
+  /**
+   * §7 process_order_payment: hand the order to the chosen gateway. A failed
+   * charge throws (order stays pending and is resumed on the next attempt);
+   * a pending result keeps the cart so the shopper can return to it.
+   */
+  private async processOrderPayment(
+    cartId: string,
+    order: Order,
+    data: CheckoutData,
+    customerId: number | null,
+  ): Promise<Omit<CheckoutResult, 'removedCoupons'>> {
+    const { bus, orders, cart, sessions, settings } = this.deps;
+    const payments = this.deps.payments as PaymentService;
+    const storeUrl = (await settings.getString('store_url')).replace(/\/$/, '');
+    const thankYou = `${storeUrl}/checkout/order-received/${order.id}/?key=${order.orderKey}`;
+    const payment = await payments.processPayment(data.paymentMethod as string, order, {
+      customerId,
+      paymentTokenId: data.paymentTokenId,
+      savePaymentMethod: data.savePaymentMethod === true,
+      fields: data.paymentFields,
+      returnUrl: thankYou,
+      cancelUrl: `${storeUrl}/checkout`,
+    });
+    if (payment.result !== 'success') {
+      throw new CheckoutError(
+        payment.message || 'There was a problem processing your payment. Please try again.',
+        'payment_failed',
+      );
+    }
+    if (!payment.pending) {
+      await cart.emptyCart(cartId);
+      await sessions.destroy(`${cartId}${AWAITING_SUFFIX}`);
+    }
+    const fresh = await orders.get(order.id);
+    const filtered = (await bus.applyFilters(
+      filterPaymentSuccessfulResult,
+      { result: 'success', redirect: payment.redirect ?? thankYou } as Record<string, unknown>,
+      fresh.id,
+    )) as { result: 'success'; redirect: string };
+    return {
+      result: 'success',
+      orderId: fresh.id,
+      orderKey: fresh.orderKey,
+      order: fresh,
+      redirect: thankYou,
+      paymentRedirect: payment.redirect ? filtered.redirect : undefined,
+      paymentData: payment.data,
+    };
   }
 
   /** §7 process_order_without_payment: payment_complete, empty cart, redirect. */
@@ -351,6 +411,11 @@ export class CheckoutService {
 
     if (calculated.needsPayment && !data.paymentMethod) {
       errors.push('Please select a payment method.');
+    } else if (calculated.needsPayment && data.paymentMethod && this.deps.payments) {
+      const available = await this.deps.payments.availableGateways();
+      if (!available.some((g) => g.id === data.paymentMethod)) {
+        errors.push('Invalid payment method.');
+      }
     }
     return errors;
   }
