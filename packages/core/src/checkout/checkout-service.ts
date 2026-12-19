@@ -50,6 +50,14 @@ export interface CheckoutResult {
   orderKey: string;
   order: Order;
   redirect: string;
+  /**
+   * Off-site payment step returned by the gateway (e.g. a PayPal approval
+   * URL or Stripe client secret page); send the shopper here instead of
+   * `redirect` when set.
+   */
+  paymentRedirect?: string;
+  /** Gateway data the client needs to finish payment (e.g. Stripe client secret). */
+  paymentData?: Record<string, unknown>;
   /** Coupons dropped during final calculation (no longer valid). */
   removedCoupons: string[];
 }

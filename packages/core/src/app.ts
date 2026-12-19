@@ -33,6 +33,7 @@ import {
   ANALYTICS_SYNC,
   CACHE_ADAPTER,
   type CacheAdapter,
+  INBOUND_WEBHOOKS,
   LOGGER,
   type LogLevel,
   type Logger,
@@ -169,6 +170,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   container.register(SEARCH_ADAPTER, search);
   if (config.mediaAdapter) container.register(MEDIA_ADAPTER, config.mediaAdapter);
   container.register(SETTINGS_SERVICE, settings);
+  container.register(INBOUND_WEBHOOKS, new Map());
 
   // Base services plugins may want during setup.
   const products = new ProductService({ db, bus, settings });

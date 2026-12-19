@@ -10,15 +10,16 @@ import {
 } from '@spacendigital/compat-wc';
 import type { SpcndCore } from '@spacendigital/core';
 import type { Context } from 'hono';
-import { createRouter, devTrustAllAuth, intParam, pageQuery, setListHeaders } from './shared.js';
+import { createRouter, intParam, pageQuery, setListHeaders } from './shared.js';
 
 /**
  * /api/v3 — WC-shaped REST (spec §6.1): compat-wc serializers, X-WP-Total /
  * X-WP-TotalPages / Link headers, and batch {create,update,delete} on the
- * CRUD controllers. Auth is the S6 dev-trust middleware until api-keys land.
+ * CRUD controllers. Auth (session bearer or ck/cs API key) is applied by
+ * createApi.
  */
 
-async function ctxFor(core: SpcndCore): Promise<SerializerContext> {
+export async function ctxFor(core: SpcndCore): Promise<SerializerContext> {
   return {
     storeUrl: await core.settings.getString('store_url'),
     currency: await core.settings.getString('currency'),
@@ -73,7 +74,6 @@ function batchHandler(handlers: {
 
 export function createRestV3() {
   const app = createRouter();
-  app.use('*', devTrustAllAuth());
 
   // --- Products -------------------------------------------------------------
   app.get('/products', async (c) => {

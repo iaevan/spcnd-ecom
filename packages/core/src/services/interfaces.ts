@@ -258,4 +258,12 @@ export const SESSION_STORE = token<SessionStore>('SessionStore');
 export const ANALYTICS_SYNC = token<AnalyticsSync>('AnalyticsSync');
 export const REVIEWS_SERVICE = token<ReviewsService>('ReviewsService');
 
+/**
+ * Inbound webhook receivers keyed by provider slug (`stripe`, `paypal`, …),
+ * mounted by the api package at POST /api/webhooks/{provider}. Handlers get
+ * the raw Request (clone before reading the body twice — EDGE gap 7).
+ */
+export type InboundWebhookHandler = (request: Request) => Promise<Response>;
+export const INBOUND_WEBHOOKS = token<Map<string, InboundWebhookHandler>>('InboundWebhooks');
+
 export type { createToken };

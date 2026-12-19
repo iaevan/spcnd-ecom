@@ -11,17 +11,47 @@ import {
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
-import { COUNTRIES, CURRENCIES, PAYMENT_SERVICE, SETTING_DEFINITIONS } from '@spacendigital/core';
+import { AUTH_SERVICE, hashPassword } from '@spacendigital/auth';
+import {
+  COUNTRIES,
+  CURRENCIES,
+  type CreateWebhookInput,
+  PAYMENT_SERVICE,
+  SETTING_DEFINITIONS,
+  SpcndError,
+  type UpdateCustomerInput,
+  type Webhook,
+} from '@spacendigital/core';
 import { asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
 
 /**
  * /api/v1 admin surfaces: customers, coupons, tax rates/classes, shipping
- * zones/methods, webhooks (rows only — delivery is S3), gateway config
- * (list-only; charge endpoints are S5), settings, system status, reports,
+ * zones/methods, webhooks, gateway config, settings, system status, reports,
  * and the data endpoints (countries/currencies).
  */
+/** Whitelist customer fields an admin may set; never a raw credential hash. */
+function customerInput(body: Record<string, unknown>): UpdateCustomerInput & {
+  password?: string;
+} {
+  const pick = <K extends string>(k: K) =>
+    typeof body[k] === 'string' ? (body[k] as string) : undefined;
+  const role = pick('role');
+  return {
+    email: pick('email'),
+    firstName: pick('firstName'),
+    lastName: pick('lastName'),
+    displayName: pick('displayName'),
+    username: pick('username'),
+    role: role as UpdateCustomerInput['role'],
+    billing: body.billing as UpdateCustomerInput['billing'],
+    shipping: body.shipping as UpdateCustomerInput['shipping'],
+    password: pick('password'),
+  };
+}
+
 export function storeAdminRoutes() {
   const app = createRouter();
 
@@ -36,9 +66,15 @@ export function storeAdminRoutes() {
   });
 
   app.post('/customers', async (c) => {
-    const { passwordHash: _ph, ...customer } = await c
-      .get('core')
-      .customers.create(await c.req.json());
+    const core = c.get('core');
+    const { password, ...input } = customerInput(await c.req.json());
+    const auth = core.container.tryResolve(AUTH_SERVICE);
+    const created = await core.customers.create({
+      ...input,
+      email: String(input.email ?? ''),
+      passwordHash: password && auth ? await hashPassword(password) : undefined,
+    });
+    const { passwordHash: _ph, ...customer } = created;
     return c.json(customer, 201);
   });
 
@@ -54,9 +90,15 @@ export function storeAdminRoutes() {
   });
 
   app.put('/customers/:id', async (c) => {
-    const { passwordHash: _ph, ...customer } = await c
-      .get('core')
-      .customers.update(intParam(c, 'id'), await c.req.json());
+    const core = c.get('core');
+    const id = intParam(c, 'id');
+    const { password, ...input } = customerInput(await c.req.json());
+    const auth = core.container.tryResolve(AUTH_SERVICE);
+    if (password) {
+      if (!auth) throw new SpcndError('Authentication is not configured.', 'auth_unavailable', 501);
+      await auth.setPassword(id, password);
+    }
+    const { passwordHash: _ph, ...customer } = await core.customers.update(id, input);
     return c.json(customer);
   });
 
@@ -175,22 +217,51 @@ export function storeAdminRoutes() {
     return c.json({ ok: true }, 201);
   });
 
-  // --- Webhook rows (delivery engine is SECURITY_WORK S3) --------------------
+  // --- Webhooks (delivery: core WebhookService) -------------------------------
+  const publicHook = ({ secret: _secret, ...hook }: Webhook) => hook;
+
   app.get('/webhooks', async (c) => {
-    const core = c.get('core');
-    return c.json(await core.db.drizzle.select().from(core.db.schema.webhooks));
+    return c.json((await c.get('core').webhooks.list()).map(publicHook));
+  });
+
+  app.get('/webhooks/:id', async (c) => {
+    return c.json(publicHook(await c.get('core').webhooks.get(intParam(c, 'id'))));
   });
 
   app.post('/webhooks', async (c) => {
     const core = c.get('core');
-    const s = core.db.schema;
-    const body = await c.req.json();
-    const now = new Date().toISOString();
-    await core.db.drizzle
-      .insert(s.webhooks)
-      .values({ ...body, dateCreated: now, dateModified: now });
-    const rows = await core.db.drizzle.select().from(s.webhooks).orderBy(asc(s.webhooks.id));
-    return c.json(rows.at(-1), 201);
+    const body = (await c.req.json()) as CreateWebhookInput;
+    const hook = await core.webhooks.create({
+      name: body.name,
+      topic: body.topic,
+      deliveryUrl: body.deliveryUrl,
+      secret: body.secret,
+      status: body.status,
+      userId: principalOf(c)?.customer.id ?? null,
+    });
+    // The secret is returned once, at creation, so the receiver can verify signatures.
+    return c.json(hook, 201);
+  });
+
+  app.put('/webhooks/:id', async (c) => {
+    const body = (await c.req.json()) as Partial<CreateWebhookInput>;
+    const hook = await c.get('core').webhooks.update(intParam(c, 'id'), {
+      name: body.name,
+      topic: body.topic,
+      deliveryUrl: body.deliveryUrl,
+      secret: body.secret,
+      status: body.status,
+    });
+    return c.json(publicHook(hook));
+  });
+
+  app.delete('/webhooks/:id', async (c) => {
+    await c.get('core').webhooks.delete(intParam(c, 'id'));
+    return c.json({ deleted: true });
+  });
+
+  app.post('/webhooks/:id/ping', async (c) => {
+    return c.json(await c.get('core').webhooks.ping(intParam(c, 'id')));
   });
 
   // --- Payment gateway config (list-only; charges are S5) --------------------
@@ -225,16 +296,8 @@ export function storeAdminRoutes() {
       database: { migrated: true },
       security: {
         // Grep-able deferral surface: what is stubbed until SECURITY_WORK lands.
-        pending: [
-          'S1 order-key tags',
-          'S2 sessions',
-          'S3 webhooks',
-          'S4 auth',
-          'S5 gateways',
-          'S6 api-keys',
-          'S7 admin login',
-          'S8 i18n data',
-        ],
+        auth: core.container.tryResolve(AUTH_SERVICE) ? 'enabled' : 'not configured',
+        pending: [],
       },
     });
   });

@@ -208,9 +208,9 @@ export class CustomerService {
    * Guest→registered conversion (WC checkout "create an account"): persists
    * the customer row from the guest's checkout data only.
    *
-   * TODO:security-blocked — see docs/SECURITY_WORK.md item S4: the credential
-   * creation/binding step is deferred to @spacendigital/auth; until it lands the
-   * row carries an empty password_hash and cannot authenticate.
+   * The row carries an empty password_hash and cannot authenticate; the owner
+   * claims it through @spacendigital/auth's emailed password-reset flow (or
+   * registers with AuthService.register before checkout).
    */
   async registerFromGuest(input: {
     email: string;

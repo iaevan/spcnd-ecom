@@ -51,6 +51,7 @@ export const EmailPlugin = defineSpcndPlugin({
     });
     const emails = () => container.resolve(EMAIL_SERVICE);
     const orders = () => container.resolve(ORDER_SERVICE);
+    const settings = () => container.resolve(SETTINGS_SERVICE);
 
     bus.on(orderStatusChanged, async ({ orderId, from, to }) => {
       // Merchant "new order": pending/failed → processing|completed|on-hold, once.
@@ -94,12 +95,15 @@ export const EmailPlugin = defineSpcndPlugin({
         customerName: customer.firstName || customer.displayName,
       });
     });
-    bus.on(resetPasswordNotification, async ({ customer }) => {
-      // TODO:security-blocked — SECURITY_WORK item S4: reset link generation
-      // lives in the auth package; the template sends without a URL until then.
+    bus.on(resetPasswordNotification, async ({ customer, resetKey }) => {
+      // The auth package generates the key; the link points at the store's
+      // lost-password page, which posts it back to /api/v1/auth/reset-password.
+      const storeUrl = (await settings().getString('store_url')).replace(/\/+$/, '');
+      const resetUrl = `${storeUrl}/lost-password?key=${encodeURIComponent(resetKey)}&id=${customer.id}`;
       await emails().sendTransactional('customer_reset_password', {
         to: customer.email,
         customerName: customer.firstName || customer.displayName,
+        extra: { resetUrl },
       });
     });
   },

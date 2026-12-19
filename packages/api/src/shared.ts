@@ -15,11 +15,9 @@ export function createRouter(): Hono<ApiEnv> {
 }
 
 /**
- * TODO:security-blocked — see docs/SECURITY_WORK.md item S6.
- * The HTTP-Basic (consumer_key/consumer_secret) admin middleware for /api/v3
- * and the bearer-token middleware for /api/v1 admin surfaces land with S6.
- * Until then this dev-only middleware trusts every request; do NOT expose
- * admin routes publicly with it in place.
+ * DEV ONLY: trusts every request. Used when `createApi(core, { devTrustAll:
+ * true })` is set for local prototyping; the default is `requireStaff()`
+ * (auth.ts). Never enable on a reachable server.
  */
 export function devTrustAllAuth() {
   return async (_c: Context, next: Next) => {
@@ -27,12 +25,16 @@ export function devTrustAllAuth() {
   };
 }
 
-/** Map SpcndError family onto HTTP responses; unknown errors → 500. */
-export function errorHandler() {
+/** Map SpcndError family onto HTTP responses; unknown errors → 500 (logged). */
+export function errorHandler(core?: SpcndCore) {
   return (err: Error, c: Context) => {
     if (err instanceof SpcndError) {
       return c.json({ code: err.code, message: err.message }, err.status as 400);
     }
+    if (err instanceof SyntaxError) {
+      return c.json({ code: 'invalid_json', message: 'Invalid JSON body.' }, 400);
+    }
+    core?.log.error('unhandled api error', { message: err.message, stack: err.stack });
     return c.json({ code: 'internal_error', message: 'Internal server error' }, 500);
   };
 }
