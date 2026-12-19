@@ -10,6 +10,7 @@ import {
   type SpcndCore,
   StripeGateway,
   createSpcndApp,
+  hashPassword,
   randomString,
   sqlite,
 } from 'spcnd-ecom';
@@ -36,22 +37,37 @@ declare global {
   var __spcndDemo: Promise<DemoApp> | undefined;
 }
 
-function demoSeed(firstBoot: boolean): SeedData {
+const ADMIN_EMAIL = 'admin@spcnd.test';
+
+function demoSeed(adminPassword: string): SeedData {
   const data = structuredClone(seed) as unknown as SeedData & {
     users?: { email: string; password?: string; passwordHash?: string }[];
   };
-  const fromEnv = process.env.SPCND_DEMO_ADMIN_PASSWORD;
-  const password = fromEnv ?? randomString(20);
   for (const user of data.users ?? []) {
-    user.password = user.email === 'admin@spcnd.test' ? password : randomString(20);
+    user.password = user.email === ADMIN_EMAIL ? adminPassword : randomString(20);
     delete user.passwordHash;
   }
-  if (!fromEnv && firstBoot) {
-    console.log(
-      `[spcnd demo] admin@spcnd.test password: ${password} (set SPCND_DEMO_ADMIN_PASSWORD to choose it)`,
-    );
-  }
   return data;
+}
+
+/**
+ * Databases created before auth landed hold a placeholder (`pending_s4`)
+ * instead of a password hash, and seeding never rewrites existing users, so
+ * after an upgrade nobody could sign in. Give those seeded accounts real
+ * passwords. Returns true when the admin password was set here.
+ */
+async function repairPlaceholderPasswords(app: SpcndApp, adminPassword: string): Promise<boolean> {
+  let adminSet = false;
+  for (const { email } of seed.users) {
+    const customer = await app.core.customers.findByEmail(email);
+    if (!customer || customer.passwordHash?.startsWith('pbkdf2$')) continue;
+    const isAdmin = email === ADMIN_EMAIL;
+    await app.core.customers.update(customer.id, {
+      passwordHash: await hashPassword(isAdmin ? adminPassword : randomString(20)),
+    });
+    if (isAdmin) adminSet = true;
+  }
+  return adminSet;
 }
 
 async function boot(): Promise<DemoApp> {
@@ -73,16 +89,25 @@ async function boot(): Promise<DemoApp> {
   }
   const storeUrl = process.env.SPCND_STORE_URL ?? 'http://localhost:4321';
   const dbPath = process.env.SPCND_DB ?? resolve(dataDir, 'demo.db');
+  const firstBoot = !existsSync(dbPath);
+  const fromEnv = process.env.SPCND_DEMO_ADMIN_PASSWORD;
+  const adminPassword = fromEnv ?? randomString(20);
   const app = await createSpcndApp({
     db: sqlite(dbPath),
     migrate: { dir: resolve(dirname(dbEntry), '../migrations/sqlite') },
     // Seeding is idempotent; the admin row (and its password) is only created once.
-    seed: demoSeed(!existsSync(dbPath)),
+    seed: demoSeed(adminPassword),
     secret: process.env.SPCND_SECRET ?? 'spcnd-demo-dev-secret-change-me',
     siteUrl: storeUrl,
     payments: { gateways },
     api: { secureCookies: storeUrl.startsWith('https://') },
   });
+  const repaired = await repairPlaceholderPasswords(app, adminPassword);
+  if (!fromEnv && (firstBoot || repaired)) {
+    console.log(
+      `[spcnd demo] ${ADMIN_EMAIL} password: ${adminPassword} (set SPCND_DEMO_ADMIN_PASSWORD to choose it)`,
+    );
+  }
   return {
     app,
     core: app.core,

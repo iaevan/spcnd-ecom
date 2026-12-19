@@ -4,8 +4,16 @@ The Astro demo store: shop, product, category and tag pages, cart, checkout,
 login, register, password reset, my account, and the admin at `/spcnd-admin`.
 
 ```bash
+pnpm install
 pnpm --filter @spacendigital/demo dev
 ```
+
+`dev` builds the workspace packages the demo imports (through turbo, cached) before
+starting Astro, so it also works straight after a `git pull`.
+
+Data lives in `apps/demo/.data/demo.db`. Delete that folder to start from a fresh seed.
+A database created by an older version that still has placeholder passwords gets real ones
+on the next boot, and the new admin password is printed.
 
 Environment:
 
