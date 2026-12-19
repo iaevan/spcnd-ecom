@@ -16,7 +16,9 @@ const FEE_PATTERN = /\[fee([^\]]*)\]/gi;
 const ATTR_PATTERN = /(\w+)\s*=\s*"([^"]*)"/g;
 
 function substitute(expression: string, ctx: CostContext): string {
-  let out = expression.replace(/\[qty\]/gi, String(ctx.qty)).replace(/\[cost\]/gi, String(ctx.cost));
+  let out = expression
+    .replace(/\[qty\]/gi, String(ctx.qty))
+    .replace(/\[cost\]/gi, String(ctx.cost));
   out = out.replace(FEE_PATTERN, (_whole, attrText: string) => {
     const attrs: Record<string, string> = {};
     for (const match of attrText.matchAll(ATTR_PATTERN)) {

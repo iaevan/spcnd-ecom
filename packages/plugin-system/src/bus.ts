@@ -27,7 +27,9 @@ export function defineEvent<T>(name: string): EventDescriptor<T> {
 }
 
 /** Create a typed filter descriptor, e.g. `defineFilter<Money, [Product]>('product.get_price')`. */
-export function defineFilter<T, A extends unknown[] = unknown[]>(name: string): FilterDescriptor<T, A> {
+export function defineFilter<T, A extends unknown[] = unknown[]>(
+  name: string,
+): FilterDescriptor<T, A> {
   return { name };
 }
 
@@ -101,11 +103,19 @@ export class TypedBus {
   }
 
   /** Subscribe to a typed event. Returns an unsubscribe function. */
-  on<T>(event: EventDescriptor<T>, handler: (payload: T) => void | Promise<void>, priority = DEFAULT_PRIORITY): () => void {
+  on<T>(
+    event: EventDescriptor<T>,
+    handler: (payload: T) => void | Promise<void>,
+    priority = DEFAULT_PRIORITY,
+  ): () => void {
     return this.onName(event.name, handler as ActionHandler, priority);
   }
 
-  once<T>(event: EventDescriptor<T>, handler: (payload: T) => void | Promise<void>, priority = DEFAULT_PRIORITY): () => void {
+  once<T>(
+    event: EventDescriptor<T>,
+    handler: (payload: T) => void | Promise<void>,
+    priority = DEFAULT_PRIORITY,
+  ): () => void {
     return this.onName(event.name, handler as ActionHandler, priority, true);
   }
 

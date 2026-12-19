@@ -32,7 +32,9 @@ function toMySqlDatetime(iso: string): string {
 export const ts = customType<{ data: string; driverData: Date | string }>({
   dataType: () => 'datetime(3)',
   fromDriver: (value) =>
-    value instanceof Date ? value.toISOString() : new Date(`${value.replace(' ', 'T')}Z`).toISOString(),
+    value instanceof Date
+      ? value.toISOString()
+      : new Date(`${value.replace(' ', 'T')}Z`).toISOString(),
   toDriver: (value) => toMySqlDatetime(value),
 });
 

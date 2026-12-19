@@ -10,7 +10,11 @@ export interface PluginHost {
   readonly container: Container;
   /** Platform capabilities available in this runtime (e.g. 'node:fs', 'queue'). */
   readonly capabilities: ReadonlySet<string>;
-  readonly log: (level: 'debug' | 'info' | 'warn' | 'error', message: string, context?: Record<string, unknown>) => void;
+  readonly log: (
+    level: 'debug' | 'info' | 'warn' | 'error',
+    message: string,
+    context?: Record<string, unknown>,
+  ) => void;
 }
 
 export interface SpcndPluginManifest {

@@ -17,11 +17,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
   /** Attempts after which a failing job is dropped. */
   maxAttempts = 3;
 
-  async enqueue(
-    queue: string,
-    payload: Record<string, unknown>,
-    delaySeconds = 0,
-  ): Promise<void> {
+  async enqueue(queue: string, payload: Record<string, unknown>, delaySeconds = 0): Promise<void> {
     this.jobs.push({
       id: ++this.seq,
       queue,

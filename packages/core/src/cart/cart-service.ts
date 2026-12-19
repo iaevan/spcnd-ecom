@@ -3,7 +3,7 @@ import type { TypedBus } from '@spacendigital/plugin-system';
 import { type Address, Money } from '@spacendigital/types';
 import type { ProductService } from '../catalog/product-service.js';
 import type { CouponService } from '../coupons/coupon-service.js';
-import { type EngineCoupon, toEngineCoupon } from '../discounts/discounts.js';
+import { toEngineCoupon } from '../discounts/discounts.js';
 import type { Coupon, Product, ProductVariation } from '../entities.js';
 import { COUPON_ERROR_CODES, CouponError, SpcndError, StockError } from '../errors.js';
 import {
@@ -42,10 +42,10 @@ import type { SettingsService } from '../settings/service.js';
 import { stableHash } from '../utils.js';
 import {
   type ComputedTotals,
+  TotalsEngine,
   type TotalsFee,
   type TotalsItem,
   type TotalsShippingLine,
-  TotalsEngine,
 } from './totals.js';
 
 /** One cart line as persisted in the session. */
@@ -353,10 +353,7 @@ export class CartService {
     }
     const state = await this.getState(cartId);
     if (state.coupons.includes(formatted)) {
-      throw new CouponError(
-        'Coupon code already applied!',
-        COUPON_ERROR_CODES.ALREADY_APPLIED,
-      );
+      throw new CouponError('Coupon code already applied!', COUPON_ERROR_CODES.ALREADY_APPLIED);
     }
     const coupon = await coupons.findByCode(formatted);
     // Individual-use interplay (WC apply_coupon): an applied individual-use
@@ -467,8 +464,7 @@ export class CartService {
         cartSubtotalMinor: totalsItems.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0),
         hasCouponFreeShipping: freeShippingCoupon,
       });
-      const chosen =
-        quotes.find((q) => q.rateId === state.chosenShippingRate) ?? quotes[0];
+      const chosen = quotes.find((q) => q.rateId === state.chosenShippingRate) ?? quotes[0];
       if (chosen) {
         shippingLines.push({
           rateId: chosen.rateId,
@@ -514,7 +510,11 @@ export class CartService {
       };
     });
 
-    const needsPayment = await bus.applyFilters(filterCartNeedsPayment, totals.totalMinor > 0, undefined);
+    const needsPayment = await bus.applyFilters(
+      filterCartNeedsPayment,
+      totals.totalMinor > 0,
+      undefined,
+    );
     const result: CalculatedCart = {
       cartId,
       state,
@@ -653,7 +653,7 @@ export class CartService {
     for (const line of state.items) {
       const product = await products.find(line.productId);
       if (!product || product.status === 'trash') {
-        removedLineNotices.push(`An item is no longer available and was removed from your cart.`);
+        removedLineNotices.push('An item is no longer available and was removed from your cart.');
         changed = true;
         continue;
       }
@@ -720,7 +720,7 @@ export class CartService {
 
   /** Coupon-validation context from the current session state. */
   private async validationContext(
-    cartId: string,
+    _cartId: string,
     state: CartState,
     customer?: { id?: number | null; emails?: string[] },
   ) {

@@ -1,4 +1,4 @@
-import { createSpcndCore, REVIEWS_SERVICE, type SpcndCore } from '@spacendigital/core';
+import { REVIEWS_SERVICE, type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import ReviewsPlugin from '../src/index.js';

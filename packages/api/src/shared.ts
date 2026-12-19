@@ -53,12 +53,7 @@ export function pageQuery(c: Context): { page: number; perPage: number } {
 }
 
 /** WC pagination headers: X-WP-Total / X-WP-TotalPages + RFC5988 Link. */
-export function setListHeaders(
-  c: Context,
-  total: number,
-  totalPages: number,
-  page: number,
-): void {
+export function setListHeaders(c: Context, total: number, totalPages: number, page: number): void {
   c.header('X-WP-Total', String(total));
   c.header('X-WP-TotalPages', String(totalPages));
   const links: string[] = [];

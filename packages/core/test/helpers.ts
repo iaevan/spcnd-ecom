@@ -1,7 +1,7 @@
 import { migrate, sqlite } from '@spacendigital/db';
-import { createSpcndCore, type SpcndCore } from '../src/index.js';
 import type { CreateProductInput } from '../src/catalog/product-service.js';
 import type { Product } from '../src/entities.js';
+import { type SpcndCore, createSpcndCore } from '../src/index.js';
 
 /** Fresh isolated core over an in-memory SQLite with migrations applied. */
 export async function createTestCore(): Promise<SpcndCore> {

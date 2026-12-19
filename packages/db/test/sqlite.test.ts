@@ -1,7 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { getTableConfig as mysqlConfig } from 'drizzle-orm/mysql-core';
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core';
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core';
-import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { migrate, rollback } from '../src/migrate.js';
 import * as mysqlSchema from '../src/mysql/schema.js';

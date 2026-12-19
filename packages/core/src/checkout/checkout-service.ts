@@ -2,10 +2,10 @@ import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import type { Address } from '@spacendigital/types';
 import type { CalculatedCart, CartService } from '../cart/cart-service.js';
+import type { CouponService } from '../coupons/coupon-service.js';
 import type { CustomerService } from '../customers/customer-service.js';
 import type { Customer, Order } from '../entities.js';
 import { CheckoutError } from '../errors.js';
-import type { CouponService } from '../coupons/coupon-service.js';
 import {
   checkoutAfterValidation,
   checkoutBeforeProcess,
@@ -174,7 +174,10 @@ export class CheckoutService {
         pricesIncludeTax: await this.deps.settings.getBool('prices_include_tax'),
       });
       await bus.emit(checkoutCreateOrder, { order, data: data as Record<string, unknown> });
-      await bus.emit(checkoutUpdateOrderMeta, { orderId: order.id, data: data as Record<string, unknown> });
+      await bus.emit(checkoutUpdateOrderMeta, {
+        orderId: order.id,
+        data: data as Record<string, unknown>,
+      });
       await bus.emit(checkoutOrderCreated, order);
     } catch (error) {
       for (const key of holdKeys) await this.deps.coupons.releaseHold(key);

@@ -16,7 +16,8 @@ export interface ReportRange {
   statuses?: string[];
 }
 
-const minor = (value: string | number | null) => Money.fromDb(value === null ? '0' : String(value)).minor;
+const minor = (value: string | number | null) =>
+  Money.fromDb(value === null ? '0' : String(value)).minor;
 
 /**
  * Convert a raw SQL SUM() over a money column. SQLite stores money as INTEGER
@@ -68,7 +69,10 @@ export async function revenueReport(db: SpcndDb, range: ReportRange = {}): Promi
     .from(s.orderRefunds)
     .where(refundConds.length > 0 ? and(...refundConds) : undefined);
 
-  const intervals = new Map<string, { ordersCount: number; grossSalesMinor: number; netRevenueMinor: number }>();
+  const intervals = new Map<
+    string,
+    { ordersCount: number; grossSalesMinor: number; netRevenueMinor: number }
+  >();
   let gross = 0;
   let net = 0;
   let taxes = 0;
@@ -159,7 +163,10 @@ export async function categoriesReport(db: SpcndDb, range: ReportRange = {}, lim
       netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
     })
     .from(s.orderProductLookup)
-    .innerJoin(s.productCategoryMap, eq(s.productCategoryMap.productId, s.orderProductLookup.productId))
+    .innerJoin(
+      s.productCategoryMap,
+      eq(s.productCategoryMap.productId, s.orderProductLookup.productId),
+    )
     .innerJoin(s.productCategories, eq(s.productCategories.id, s.productCategoryMap.categoryId))
     .where(conds.length > 0 ? and(...conds) : undefined)
     .groupBy(s.productCategoryMap.categoryId, s.productCategories.name)
@@ -267,7 +274,10 @@ export async function stockReport(db: SpcndDb, lowStockThreshold = 2, limit = 50
   return {
     outOfStockCount: Number(outOfStock[0]?.count ?? 0),
     lowStock: managed.filter(
-      (p) => p.stockQuantity !== null && p.stockQuantity <= lowStockThreshold && p.stockStatus !== 'outofstock',
+      (p) =>
+        p.stockQuantity !== null &&
+        p.stockQuantity <= lowStockThreshold &&
+        p.stockStatus !== 'outofstock',
     ),
     products: managed,
   };

@@ -1,4 +1,4 @@
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
+import { type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +30,13 @@ const BILLING = {
   phone: '',
 };
 
-async function placeOrder(core: SpcndCore, cartId: string, productId: number, qty = 1, coupon?: string) {
+async function placeOrder(
+  core: SpcndCore,
+  cartId: string,
+  productId: number,
+  qty = 1,
+  coupon?: string,
+) {
   await core.cart.addToCart(cartId, { productId, quantity: qty });
   if (coupon) await core.cart.applyCoupon(cartId, coupon);
   return core.checkout.processCheckout(cartId, { billing: BILLING, paymentMethod: 'cod' });
@@ -45,7 +51,10 @@ describe('analytics sync + reports', () => {
 
     const s = core.db.schema;
     const stats = (
-      await core.db.drizzle.select().from(s.orderStats).where(eq(s.orderStats.orderId, result.orderId))
+      await core.db.drizzle
+        .select()
+        .from(s.orderStats)
+        .where(eq(s.orderStats.orderId, result.orderId))
     )[0];
     // 2 × 25 − 10% = 45.00; no tax/shipping → net equals total.
     expect(stats).toMatchObject({
@@ -84,13 +93,19 @@ describe('analytics sync + reports', () => {
 
     await core.orders.setStatus(result.orderId, 'completed');
     let stats = (
-      await core.db.drizzle.select().from(s.orderStats).where(eq(s.orderStats.orderId, result.orderId))
+      await core.db.drizzle
+        .select()
+        .from(s.orderStats)
+        .where(eq(s.orderStats.orderId, result.orderId))
     )[0];
     expect(stats?.status).toBe('completed');
 
     await core.orders.setStatus(result.orderId, 'trash');
     stats = (
-      await core.db.drizzle.select().from(s.orderStats).where(eq(s.orderStats.orderId, result.orderId))
+      await core.db.drizzle
+        .select()
+        .from(s.orderStats)
+        .where(eq(s.orderStats.orderId, result.orderId))
     )[0];
     expect(stats).toBeUndefined();
     await core.close();
@@ -122,7 +137,11 @@ describe('analytics sync + reports', () => {
 
   it('returning customers are flagged and customer_lookup fills', async () => {
     const core = await createCore();
-    const customer = await core.customers.create({ email: BILLING.email, firstName: 'Ada', billing: BILLING });
+    const customer = await core.customers.create({
+      email: BILLING.email,
+      firstName: 'Ada',
+      billing: BILLING,
+    });
     const product = await core.products.create({ name: 'R', regularPrice: '10.0000' });
     const first = await placeOrder(core, 'c1', product.id);
     const second = await placeOrder(core, 'c2', product.id);
@@ -139,7 +158,10 @@ describe('analytics sync + reports', () => {
     await rebuildAllLookups(core.db);
 
     const stats2 = (
-      await core.db.drizzle.select().from(s.orderStats).where(eq(s.orderStats.orderId, second.orderId))
+      await core.db.drizzle
+        .select()
+        .from(s.orderStats)
+        .where(eq(s.orderStats.orderId, second.orderId))
     )[0];
     expect(stats2?.returningCustomer).toBe(true);
 
@@ -150,7 +172,12 @@ describe('analytics sync + reports', () => {
 
   it('stock report surfaces low and out-of-stock products', async () => {
     const core = await createCore();
-    await core.products.create({ name: 'Low', regularPrice: '1.0000', manageStock: true, stockQuantity: 1 });
+    await core.products.create({
+      name: 'Low',
+      regularPrice: '1.0000',
+      manageStock: true,
+      stockQuantity: 1,
+    });
     const out = await core.products.create({
       name: 'Out',
       regularPrice: '1.0000',

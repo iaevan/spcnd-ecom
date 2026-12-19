@@ -10,11 +10,7 @@ import { and, asc, eq } from 'drizzle-orm';
  */
 
 interface MetaTableConfig {
-  table:
-    | 'productMeta'
-    | 'orderMeta'
-    | 'customerMeta'
-    | 'orderItemMeta';
+  table: 'productMeta' | 'orderMeta' | 'customerMeta' | 'orderItemMeta';
   ownerColumn: 'productId' | 'orderId' | 'customerId' | 'orderItemId';
 }
 
@@ -67,7 +63,9 @@ function shimFor(db: SpcndDb, config: MetaTableConfig) {
       const out: Record<string, unknown[]> = {};
       for (const row of rows) {
         if (row.key === null) continue;
-        (out[row.key] ??= []).push(deserialize(row.value));
+        const list = out[row.key] ?? [];
+        list.push(deserialize(row.value));
+        out[row.key] = list;
       }
       return out;
     },

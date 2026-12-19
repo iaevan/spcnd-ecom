@@ -30,7 +30,10 @@ class MySqlDb implements SpcndDb {
     }
   }
 
-  async queryRaw<T = Record<string, unknown>>(sqlText: string, params: unknown[] = []): Promise<T[]> {
+  async queryRaw<T = Record<string, unknown>>(
+    sqlText: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     const [rows] = await this.pool.query(sqlText, params);
     return rows as T[];
   }

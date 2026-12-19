@@ -244,8 +244,7 @@ export class TotalsEngine {
 
     // --- 5. Shipping -------------------------------------------------------
     // 'inherit' means "tax shipping like the first taxable item" (§11.2).
-    const inheritClass =
-      input.items.find((i) => i.taxable)?.taxClass ?? '';
+    const inheritClass = input.items.find((i) => i.taxable)?.taxClass ?? '';
     const shippingTaxClass =
       config.shippingTaxClass === 'inherit' ? inheritClass : config.shippingTaxClass;
     const shipping: ComputedShippingTotals[] = [];

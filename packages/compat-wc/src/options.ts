@@ -1,8 +1,4 @@
-import {
-  SETTING_DEFINITIONS,
-  type SettingsService,
-  currencySymbol,
-} from '@spacendigital/core';
+import { SETTING_DEFINITIONS, type SettingsService, currencySymbol } from '@spacendigital/core';
 import { Money } from '@spacendigital/types';
 
 /**

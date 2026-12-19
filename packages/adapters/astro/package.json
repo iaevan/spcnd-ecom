@@ -13,10 +13,7 @@
     },
     "./components/*": "./components/*"
   },
-  "files": [
-    "dist",
-    "components"
-  ],
+  "files": ["dist", "components"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"

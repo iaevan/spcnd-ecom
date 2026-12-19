@@ -89,7 +89,10 @@ export class ProductService {
 
   async get(id: number): Promise<Product> {
     const { db, bus } = this.deps;
-    const rows = await db.drizzle.select().from(db.schema.products).where(eq(db.schema.products.id, id));
+    const rows = await db.drizzle
+      .select()
+      .from(db.schema.products)
+      .where(eq(db.schema.products.id, id));
     const product = rows[0];
     if (!product) throw new NotFoundError('Product', id);
     await bus.emit(productRead, product);
@@ -98,7 +101,10 @@ export class ProductService {
 
   async find(id: number): Promise<Product | undefined> {
     const { db } = this.deps;
-    const rows = await db.drizzle.select().from(db.schema.products).where(eq(db.schema.products.id, id));
+    const rows = await db.drizzle
+      .select()
+      .from(db.schema.products)
+      .where(eq(db.schema.products.id, id));
     return rows[0];
   }
 
@@ -152,7 +158,12 @@ export class ProductService {
     if (query.featured !== undefined) conds.push(eq(s.products.featured, query.featured));
     if (query.include?.length) conds.push(inArray(s.products.id, query.include));
     if (query.exclude?.length)
-      conds.push(sql`${s.products.id} NOT IN (${sql.join(query.exclude.map((v) => sql`${v}`), sql`, `)})`);
+      conds.push(
+        sql`${s.products.id} NOT IN (${sql.join(
+          query.exclude.map((v) => sql`${v}`),
+          sql`, `,
+        )})`,
+      );
     if (query.categoryId !== undefined) {
       conds.push(
         inArray(
@@ -325,7 +336,13 @@ export class ProductService {
         await tx.drizzle.select().from(s.products).where(eq(s.products.slug, slug))
       )[0];
       if (!inserted) throw new SpcndError('Product insert failed', 'product_insert_failed', 500);
-      await this.writeRelations(tx, inserted.id, { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds });
+      await this.writeRelations(tx, inserted.id, {
+        categoryIds,
+        tagIds,
+        upsellIds,
+        crosssellIds,
+        groupedIds,
+      });
       await this.syncMetaLookup(tx, inserted, onSale);
       return inserted;
     });
@@ -356,22 +373,34 @@ export class ProductService {
       await tx.drizzle.update(s.products).set(patch).where(eq(s.products.id, id));
       const row = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, id)))[0];
       if (!row) throw new NotFoundError('Product', id);
-      await this.writeRelations(tx, id, { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds });
+      await this.writeRelations(tx, id, {
+        categoryIds,
+        tagIds,
+        upsellIds,
+        crosssellIds,
+        groupedIds,
+      });
       await this.syncMetaLookup(tx, row, onSale);
       return row;
     });
 
     const updatedProps = Object.keys(fields).filter(
-      (key) => (existing as Record<string, unknown>)[key] !== (updated as Record<string, unknown>)[key],
+      (key) =>
+        (existing as Record<string, unknown>)[key] !== (updated as Record<string, unknown>)[key],
     );
     if (existing.type !== updated.type) {
-      await bus.emit(productTypeChanged, { product: updated, from: existing.type, to: updated.type });
+      await bus.emit(productTypeChanged, {
+        product: updated,
+        from: existing.type,
+        to: updated.type,
+      });
     }
     if (existing.stockStatus !== updated.stockStatus) {
       await bus.emit(productStockStatusSet, { productId: id, status: updated.stockStatus });
     }
     await bus.emit(productUpdated, updated);
-    if (updatedProps.length > 0) await bus.emit(productUpdatedProps, { product: updated, updatedProps });
+    if (updatedProps.length > 0)
+      await bus.emit(productUpdatedProps, { product: updated, updatedProps });
     await bus.emit(productSaveAfter, updated);
     return updated;
   }
@@ -498,7 +527,8 @@ export class ProductService {
         .orderBy(desc(s.productVariations.id))
         .limit(1);
       const inserted = rows[0];
-      if (!inserted) throw new SpcndError('Variation insert failed', 'variation_insert_failed', 500);
+      if (!inserted)
+        throw new SpcndError('Variation insert failed', 'variation_insert_failed', 500);
       await this.syncVariableProductTx(tx, parent);
       return inserted;
     });
@@ -512,7 +542,8 @@ export class ProductService {
     const { db } = this.deps;
     const s = db.schema;
     const existing = await this.getVariation(id);
-    if (input.sku && input.sku !== existing.sku) await this.assertUniqueSku(input.sku, undefined, id);
+    if (input.sku && input.sku !== existing.sku)
+      await this.assertUniqueSku(input.sku, undefined, id);
     const merged = { ...existing, ...input };
     const { price } = this.resolveActivePrice(merged);
     const parent = await this.get(existing.productId);
@@ -586,7 +617,9 @@ export class ProductService {
   private async syncVariableProductTx(tx: SpcndDb, parent: Product): Promise<Product> {
     const s = tx.schema;
     if (parent.type !== 'variable') {
-      const row = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, parent.id)))[0];
+      const row = (
+        await tx.drizzle.select().from(s.products).where(eq(s.products.id, parent.id))
+      )[0];
       if (!row) throw new NotFoundError('Product', parent.id);
       await this.syncMetaLookup(tx, row, this.resolveActivePrice(row).onSale);
       return row;
@@ -594,7 +627,9 @@ export class ProductService {
     const variations = await tx.drizzle
       .select()
       .from(s.productVariations)
-      .where(and(eq(s.productVariations.productId, parent.id), eq(s.productVariations.enabled, true)));
+      .where(
+        and(eq(s.productVariations.productId, parent.id), eq(s.productVariations.enabled, true)),
+      );
 
     let min: Money | null = null;
     let max: Money | null = null;

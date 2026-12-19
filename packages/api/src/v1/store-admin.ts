@@ -1,22 +1,17 @@
 import {
-  COUNTRIES,
-  CURRENCIES,
-  PAYMENT_SERVICE,
-  SETTING_DEFINITIONS,
-} from '@spacendigital/core';
-import {
+  categoriesReport,
   couponsReport,
   customersReport,
   downloadsReport,
   leaderboards,
   ordersReport,
   productsReport,
-  categoriesReport,
   revenueReport,
   stockReport,
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
+import { COUNTRIES, CURRENCIES, PAYMENT_SERVICE, SETTING_DEFINITIONS } from '@spacendigital/core';
 import { asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
@@ -33,13 +28,17 @@ export function storeAdminRoutes() {
   // --- Customers ------------------------------------------------------------
   app.get('/customers', async (c) => {
     const { page, perPage } = pageQuery(c);
-    const result = await c.get('core').customers.list({ page, perPage, search: c.req.query('search') });
+    const result = await c
+      .get('core')
+      .customers.list({ page, perPage, search: c.req.query('search') });
     setListHeaders(c, result.total, result.totalPages, result.page);
     return c.json(result.items.map(({ passwordHash: _ph, ...rest }) => rest));
   });
 
   app.post('/customers', async (c) => {
-    const { passwordHash: _ph, ...customer } = await c.get('core').customers.create(await c.req.json());
+    const { passwordHash: _ph, ...customer } = await c
+      .get('core')
+      .customers.create(await c.req.json());
     return c.json(customer, 201);
   });
 
@@ -69,7 +68,9 @@ export function storeAdminRoutes() {
   // --- Coupons --------------------------------------------------------------
   app.get('/coupons', async (c) => {
     const { page, perPage } = pageQuery(c);
-    const result = await c.get('core').coupons.list({ page, perPage, search: c.req.query('search') });
+    const result = await c
+      .get('core')
+      .coupons.list({ page, perPage, search: c.req.query('search') });
     setListHeaders(c, result.total, result.totalPages, result.page);
     return c.json(result.items);
   });
@@ -121,7 +122,10 @@ export function storeAdminRoutes() {
   app.get('/shipping/zones', async (c) => {
     const core = c.get('core');
     const s = core.db.schema;
-    const zones = await core.db.drizzle.select().from(s.shippingZones).orderBy(asc(s.shippingZones.zoneOrder));
+    const zones = await core.db.drizzle
+      .select()
+      .from(s.shippingZones)
+      .orderBy(asc(s.shippingZones.zoneOrder));
     const locations = await core.db.drizzle.select().from(s.shippingZoneLocations);
     const methods = await core.db.drizzle.select().from(s.shippingZoneMethods);
     return c.json(
@@ -140,7 +144,10 @@ export function storeAdminRoutes() {
     await core.db.drizzle
       .insert(s.shippingZones)
       .values({ zoneName: body.zoneName, zoneOrder: body.zoneOrder ?? 0 });
-    const rows = await core.db.drizzle.select().from(s.shippingZones).orderBy(asc(s.shippingZones.id));
+    const rows = await core.db.drizzle
+      .select()
+      .from(s.shippingZones)
+      .orderBy(asc(s.shippingZones.id));
     return c.json(rows.at(-1), 201);
   });
 
@@ -151,7 +158,10 @@ export function storeAdminRoutes() {
     await core.db.drizzle
       .insert(s.shippingZoneMethods)
       .values({ ...body, zoneId: intParam(c, 'id') });
-    const rows = await core.db.drizzle.select().from(s.shippingZoneMethods).orderBy(asc(s.shippingZoneMethods.id));
+    const rows = await core.db.drizzle
+      .select()
+      .from(s.shippingZoneMethods)
+      .orderBy(asc(s.shippingZoneMethods.id));
     return c.json(rows.at(-1), 201);
   });
 
@@ -208,27 +218,55 @@ export function storeAdminRoutes() {
   app.get('/system_status', async (c) => {
     const core = c.get('core');
     return c.json({
-      environment: { dialect: core.db.dialect, node: typeof process !== 'undefined' ? process.version : 'edge' },
+      environment: {
+        dialect: core.db.dialect,
+        node: typeof process !== 'undefined' ? process.version : 'edge',
+      },
       database: { migrated: true },
       security: {
         // Grep-able deferral surface: what is stubbed until SECURITY_WORK lands.
-        pending: ['S1 order-key tags', 'S2 sessions', 'S3 webhooks', 'S4 auth', 'S5 gateways', 'S6 api-keys', 'S7 admin login', 'S8 i18n data'],
+        pending: [
+          'S1 order-key tags',
+          'S2 sessions',
+          'S3 webhooks',
+          'S4 auth',
+          'S5 gateways',
+          'S6 api-keys',
+          'S7 admin login',
+          'S8 i18n data',
+        ],
       },
     });
   });
 
   // --- Reports ----------------------------------------------------------------
-  app.get('/reports/revenue', async (c) => c.json(await revenueReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/orders', async (c) => c.json(await ordersReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/products', async (c) => c.json(await productsReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/categories', async (c) => c.json(await categoriesReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/coupons', async (c) => c.json(await couponsReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/taxes', async (c) => c.json(await taxesReport(c.get('core').db, rangeQuery(c))));
+  app.get('/reports/revenue', async (c) =>
+    c.json(await revenueReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/orders', async (c) =>
+    c.json(await ordersReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/products', async (c) =>
+    c.json(await productsReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/categories', async (c) =>
+    c.json(await categoriesReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/coupons', async (c) =>
+    c.json(await couponsReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/taxes', async (c) =>
+    c.json(await taxesReport(c.get('core').db, rangeQuery(c))),
+  );
   app.get('/reports/customers', async (c) => c.json(await customersReport(c.get('core').db)));
   app.get('/reports/stock', async (c) => c.json(await stockReport(c.get('core').db)));
   app.get('/reports/downloads', async (c) => c.json(await downloadsReport(c.get('core').db)));
-  app.get('/reports/variations', async (c) => c.json(await variationsReport(c.get('core').db, rangeQuery(c))));
-  app.get('/reports/leaderboards', async (c) => c.json(await leaderboards(c.get('core').db, rangeQuery(c))));
+  app.get('/reports/variations', async (c) =>
+    c.json(await variationsReport(c.get('core').db, rangeQuery(c))),
+  );
+  app.get('/reports/leaderboards', async (c) =>
+    c.json(await leaderboards(c.get('core').db, rangeQuery(c))),
+  );
 
   // --- Data -------------------------------------------------------------------
   app.get('/data/countries', (c) => c.json(COUNTRIES));

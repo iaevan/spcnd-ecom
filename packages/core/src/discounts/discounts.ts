@@ -76,7 +76,10 @@ export function isValidForProduct(coupon: EngineCoupon, item: DiscountableItem):
     if (item.categoryIds.some((c) => coupon.productCategories.includes(c))) valid = true;
   }
   if (coupon.productIds.length === 0 && coupon.productCategories.length === 0) valid = true;
-  if (coupon.excludedProductIds.length > 0 && ids.some((id) => coupon.excludedProductIds.includes(id))) {
+  if (
+    coupon.excludedProductIds.length > 0 &&
+    ids.some((id) => coupon.excludedProductIds.includes(id))
+  ) {
     valid = false;
   }
   if (
@@ -187,7 +190,11 @@ export class Discounts {
     this.discounts.set(code, byItem);
   }
 
-  private applyQuantity(item: DiscountableItem, coupon: EngineCoupon, appliedCount: number): number {
+  private applyQuantity(
+    item: DiscountableItem,
+    coupon: EngineCoupon,
+    appliedCount: number,
+  ): number {
     const limit = coupon.limitUsageToXItems;
     let quantity =
       limit !== null && limit - appliedCount < item.quantity

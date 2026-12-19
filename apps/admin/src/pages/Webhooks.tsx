@@ -14,7 +14,10 @@ interface WebhookRow {
 
 export function WebhooksPage() {
   const queryClient = useQueryClient();
-  const webhooks = useQuery({ queryKey: ['webhooks'], queryFn: () => api.get<WebhookRow[]>('/webhooks') });
+  const webhooks = useQuery({
+    queryKey: ['webhooks'],
+    queryFn: () => api.get<WebhookRow[]>('/webhooks'),
+  });
   const [form, setForm] = useState({ name: '', topic: 'order.created', deliveryUrl: '' });
   const create = useMutation({
     mutationFn: () => api.post('/webhooks', { ...form, status: 'active', secret: '' }),
@@ -25,8 +28,8 @@ export function WebhooksPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Webhooks</h1>
       <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-        Delivery (signatures, retries, auto-disable) ships with SECURITY_WORK item S3 — rows
-        created here are stored but not yet delivered.
+        Delivery (signatures, retries, auto-disable) ships with SECURITY_WORK item S3 — rows created
+        here are stored but not yet delivered.
       </p>
       <Card title="Add webhook">
         <form
@@ -37,10 +40,17 @@ export function WebhooksPage() {
           }}
         >
           <Field label="Name">
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <Input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              required
+            />
           </Field>
           <Field label="Topic">
-            <Input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} />
+            <Input
+              value={form.topic}
+              onChange={(e) => setForm({ ...form, topic: e.target.value })}
+            />
           </Field>
           <Field label="Delivery URL">
             <Input

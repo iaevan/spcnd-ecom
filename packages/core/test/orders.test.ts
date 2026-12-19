@@ -103,9 +103,9 @@ describe('OrderService', () => {
     expect(await core.orders.totalRefundedMinor(order.id)).toBe(100000);
     expect((await core.orders.get(order.id)).status).toBe('processing');
 
-    await expect(
-      core.orders.createRefund(order.id, { amount: '100.0000' }),
-    ).rejects.toThrow(/exceeds remaining/);
+    await expect(core.orders.createRefund(order.id, { amount: '100.0000' })).rejects.toThrow(
+      /exceeds remaining/,
+    );
 
     await core.orders.createRefund(order.id, { amount: '30.0000' });
     expect((await core.orders.get(order.id)).status).toBe('refunded');

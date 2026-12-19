@@ -1,4 +1,4 @@
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
+import { type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import TaxPlugin, { calcExclusiveTax, calcInclusiveTax, DbTaxService } from '../src/index.js';
@@ -44,7 +44,12 @@ describe('DbTaxService.findRates (§7.3)', () => {
   it('one rate per priority, most specific wins', async () => {
     const core = await createCore();
     const generic = await seedRate(core, { country: '', name: 'Anywhere', rate: '1.0000' });
-    const specific = await seedRate(core, { country: 'US', state: 'CA', name: 'CA', rate: '7.2500' });
+    const specific = await seedRate(core, {
+      country: 'US',
+      state: 'CA',
+      name: 'CA',
+      rate: '7.2500',
+    });
     const rates = await svc(core).findRates(US_CA, '');
     expect(rates).toHaveLength(1);
     expect(rates[0]).toMatchObject({ id: specific, rate: 7.25, label: 'CA' });

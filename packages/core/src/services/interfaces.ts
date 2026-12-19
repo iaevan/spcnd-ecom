@@ -106,7 +106,11 @@ export interface PaymentGatewayInfo {
 
 export interface PaymentService {
   availableGateways(): Promise<PaymentGatewayInfo[]>;
-  processPayment(gatewayId: string, order: Order, context?: Record<string, unknown>): Promise<PaymentResult>;
+  processPayment(
+    gatewayId: string,
+    order: Order,
+    context?: Record<string, unknown>,
+  ): Promise<PaymentResult>;
   processRefund(
     gatewayId: string,
     order: Order,

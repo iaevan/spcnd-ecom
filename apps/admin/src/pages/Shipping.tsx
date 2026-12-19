@@ -8,12 +8,20 @@ interface ZoneRow {
   zoneName: string;
   zoneOrder: number;
   locations: { id: number; locationCode: string; locationType: string }[];
-  methods: { id: number; methodId: string; isEnabled: boolean; settings: Record<string, unknown> }[];
+  methods: {
+    id: number;
+    methodId: string;
+    isEnabled: boolean;
+    settings: Record<string, unknown>;
+  }[];
 }
 
 export function ShippingPage() {
   const queryClient = useQueryClient();
-  const zones = useQuery({ queryKey: ['zones'], queryFn: () => api.get<ZoneRow[]>('/shipping/zones') });
+  const zones = useQuery({
+    queryKey: ['zones'],
+    queryFn: () => api.get<ZoneRow[]>('/shipping/zones'),
+  });
   const [zoneName, setZoneName] = useState('');
   const createZone = useMutation({
     mutationFn: () => api.post('/shipping/zones', { zoneName }),

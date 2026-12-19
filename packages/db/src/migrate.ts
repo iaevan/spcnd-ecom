@@ -78,7 +78,11 @@ export async function migrate(db: SpcndDb, opts: { dir?: string } = {}): Promise
  * Roll back applied migrations down to (and keeping) migration number `to`.
  * Requires matching `NNNN_name.down.sql` files.
  */
-export async function rollback(db: SpcndDb, to: number, opts: { dir?: string } = {}): Promise<string[]> {
+export async function rollback(
+  db: SpcndDb,
+  to: number,
+  opts: { dir?: string } = {},
+): Promise<string[]> {
   const dir = opts.dir ?? defaultMigrationsDir(db.dialect);
   await db.exec(CREATE_MIGRATIONS_TABLE[db.dialect] as string);
   const done = [...(await appliedNames(db))].sort().reverse();

@@ -2,7 +2,12 @@ import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import { Money, type PaginatedResult } from '@spacendigital/types';
 import { and, asc, eq, inArray, like, or, sql } from 'drizzle-orm';
-import { type DiscountableItem, isProductCouponType, isValidForProduct, toEngineCoupon } from '../discounts/discounts.js';
+import {
+  type DiscountableItem,
+  isProductCouponType,
+  isValidForProduct,
+  toEngineCoupon,
+} from '../discounts/discounts.js';
 import type { Coupon } from '../entities.js';
 import { COUPON_ERROR_CODES, CouponError, NotFoundError, SpcndError } from '../errors.js';
 import {
@@ -55,7 +60,10 @@ export class CouponService {
 
   async get(id: number): Promise<Coupon> {
     const { db } = this.deps;
-    const rows = await db.drizzle.select().from(db.schema.coupons).where(eq(db.schema.coupons.id, id));
+    const rows = await db.drizzle
+      .select()
+      .from(db.schema.coupons)
+      .where(eq(db.schema.coupons.id, id));
     const coupon = rows[0];
     if (!coupon) throw new NotFoundError('Coupon', id);
     return coupon;
@@ -79,7 +87,10 @@ export class CouponService {
     const page = Math.max(1, query.page ?? 1);
     const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
     const where = query.search
-      ? or(like(s.coupons.code, `%${query.search}%`), like(s.coupons.description, `%${query.search}%`))
+      ? or(
+          like(s.coupons.code, `%${query.search}%`),
+          like(s.coupons.description, `%${query.search}%`),
+        )
       : undefined;
     const base = db.drizzle.select().from(s.coupons);
     const rows = await (where ? base.where(where) : base)
@@ -97,12 +108,15 @@ export class CouponService {
     const { db, bus } = this.deps;
     const s = db.schema;
     const code = formatCouponCode(input.code);
-    if (!code) throw new CouponError('Please enter a coupon code.', COUPON_ERROR_CODES.PLEASE_ENTER);
+    if (!code)
+      throw new CouponError('Please enter a coupon code.', COUPON_ERROR_CODES.PLEASE_ENTER);
     if (await this.findByCode(code)) {
       throw new SpcndError(`Coupon code "${code}" already exists`, 'coupon_code_exists');
     }
     const now = nowIso();
-    await db.drizzle.insert(s.coupons).values({ ...input, code, dateCreated: now, dateModified: now });
+    await db.drizzle
+      .insert(s.coupons)
+      .values({ ...input, code, dateCreated: now, dateModified: now });
     const coupon = (await db.drizzle.select().from(s.coupons).where(eq(s.coupons.code, code)))[0];
     if (!coupon) throw new SpcndError('Coupon insert failed', 'coupon_insert_failed', 500);
     await bus.emit(couponCreated, coupon);
@@ -174,7 +188,10 @@ export class CouponService {
   private async validateUsageLimit(coupon: Coupon, ctx: CouponValidationContext): Promise<void> {
     if (coupon.usageLimit === null || coupon.usageLimit <= 0) return;
     if (coupon.usageCount >= coupon.usageLimit) {
-      throw new CouponError('Coupon usage limit has been reached.', COUPON_ERROR_CODES.USAGE_LIMIT_REACHED);
+      throw new CouponError(
+        'Coupon usage limit has been reached.',
+        COUPON_ERROR_CODES.USAGE_LIMIT_REACHED,
+      );
     }
     const holds = await this.activeHoldCount(coupon.id);
     if (coupon.usageCount + holds >= coupon.usageLimit) {
@@ -188,11 +205,21 @@ export class CouponService {
     }
   }
 
-  private async validateUserUsageLimit(coupon: Coupon, ctx: CouponValidationContext): Promise<void> {
+  private async validateUserUsageLimit(
+    coupon: Coupon,
+    ctx: CouponValidationContext,
+  ): Promise<void> {
     if (coupon.usageLimitPerUser === null || coupon.usageLimitPerUser <= 0) return;
-    const used = await this.usageCountFor(coupon.id, ctx.customerId ?? null, ctx.customerEmails ?? []);
+    const used = await this.usageCountFor(
+      coupon.id,
+      ctx.customerId ?? null,
+      ctx.customerEmails ?? [],
+    );
     if (used >= coupon.usageLimitPerUser) {
-      throw new CouponError('Coupon usage limit has been reached.', COUPON_ERROR_CODES.USAGE_LIMIT_REACHED);
+      throw new CouponError(
+        'Coupon usage limit has been reached.',
+        COUPON_ERROR_CODES.USAGE_LIMIT_REACHED,
+      );
     }
   }
 
@@ -319,7 +346,11 @@ export class CouponService {
   // --- Usage tracking ------------------------------------------------------
 
   /** Rows recorded for a customer (by id or by any of their emails). */
-  async usageCountFor(couponId: number, customerId: number | null, emails: string[]): Promise<number> {
+  async usageCountFor(
+    couponId: number,
+    customerId: number | null,
+    emails: string[],
+  ): Promise<number> {
     const { db } = this.deps;
     const s = db.schema;
     const conds = [];

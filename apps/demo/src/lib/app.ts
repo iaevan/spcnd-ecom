@@ -4,8 +4,8 @@ import { dirname, resolve } from 'node:path';
 import AnalyticsPlugin from '@spacendigital/analytics';
 import { createApi } from '@spacendigital/api';
 import { storefront } from '@spacendigital/astro';
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
-import { migrate, runSeed, type SeedData, sqlite } from '@spacendigital/db';
+import { type SpcndCore, createSpcndCore } from '@spacendigital/core';
+import { type SeedData, migrate, runSeed, sqlite } from '@spacendigital/db';
 import EmailPlugin from '@spacendigital/email';
 import PaymentsPlugin from '@spacendigital/payments';
 import ReviewsPlugin from '@spacendigital/reviews';
@@ -43,7 +43,14 @@ async function boot(): Promise<DemoApp> {
   await runSeed(db, seed as unknown as SeedData);
   const core = await createSpcndCore({
     db,
-    plugins: [TaxPlugin, ShippingPlugin, PaymentsPlugin, ReviewsPlugin, EmailPlugin, AnalyticsPlugin],
+    plugins: [
+      TaxPlugin,
+      ShippingPlugin,
+      PaymentsPlugin,
+      ReviewsPlugin,
+      EmailPlugin,
+      AnalyticsPlugin,
+    ],
   });
   return { core, api: createApi(core), store: storefront(core) };
 }

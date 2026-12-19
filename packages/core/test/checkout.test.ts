@@ -1,13 +1,13 @@
 import { Money } from '@spacendigital/types';
 import { describe, expect, it } from 'vitest';
-import { createTestCore, seedProduct, US_BILLING } from './helpers.js';
+import { US_BILLING, createTestCore, seedProduct } from './helpers.js';
 
 describe('CheckoutService', () => {
   it('rejects an empty cart and collects validation errors', async () => {
     const core = await createTestCore();
-    await expect(
-      core.checkout.processCheckout('empty', { billing: US_BILLING }),
-    ).rejects.toThrow(/session has expired/);
+    await expect(core.checkout.processCheckout('empty', { billing: US_BILLING })).rejects.toThrow(
+      /session has expired/,
+    );
 
     const product = await seedProduct(core);
     await core.cart.addToCart('chk1', { productId: product.id });

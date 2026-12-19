@@ -1,7 +1,16 @@
-import { Button, Card, EmptyState, Field, Input, moneyString, Select, Table } from '@spacendigital/ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  Select,
+  Table,
+  moneyString,
+} from '@spacendigital/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, type CouponRow } from '../api.js';
+import { type CouponRow, api } from '../api.js';
 
 export function CouponsPage() {
   const queryClient = useQueryClient();
@@ -51,7 +60,14 @@ export function CouponsPage() {
             </Select>
           </Field>
           <Field label="Amount">
-            <Input type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
           </Field>
           <Button type="submit" disabled={create.isPending}>
             Create

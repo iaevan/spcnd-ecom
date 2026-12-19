@@ -36,10 +36,7 @@
     { "name": "Apparel", "slug": "apparel", "description": "Things you wear" },
     { "name": "Accessories", "slug": "accessories", "description": "Things you carry" }
   ],
-  "tags": [
-    { "name": "New", "slug": "new" },
-    { "name": "Sale", "slug": "sale" }
-  ],
+  "tags": [{ "name": "New", "slug": "new" }, { "name": "Sale", "slug": "sale" }],
   "products": [
     {
       "name": "Nebula Tee",

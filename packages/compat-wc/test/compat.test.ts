@@ -27,15 +27,27 @@ describe('hook aliasing (one pipeline)', () => {
     const core = await createTestCore();
     const compat = createWcCompat(core.bus);
     const calls: string[] = [];
-    compat.on('woocommerce_new_product', () => {
-      calls.push('wc-p20');
-    }, 20);
-    core.bus.on(productCreated, () => {
-      calls.push('typed-p10');
-    }, 10);
-    compat.on('woocommerce_new_product', () => {
-      calls.push('wc-p5');
-    }, 5);
+    compat.on(
+      'woocommerce_new_product',
+      () => {
+        calls.push('wc-p20');
+      },
+      20,
+    );
+    core.bus.on(
+      productCreated,
+      () => {
+        calls.push('typed-p10');
+      },
+      10,
+    );
+    compat.on(
+      'woocommerce_new_product',
+      () => {
+        calls.push('wc-p5');
+      },
+      5,
+    );
     await core.products.create({ name: 'Hooked', regularPrice: '1.0000' });
     expect(calls).toEqual(['wc-p5', 'typed-p10', 'wc-p20']);
     await core.close();

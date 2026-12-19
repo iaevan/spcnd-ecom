@@ -22,7 +22,10 @@ export interface CustomerDataExport {
 export async function exportCustomerData(db: SpcndDb, email: string): Promise<CustomerDataExport> {
   const s = db.schema;
   const lowered = email.toLowerCase();
-  const customers = await db.drizzle.select().from(s.customers).where(eq(s.customers.email, lowered));
+  const customers = await db.drizzle
+    .select()
+    .from(s.customers)
+    .where(eq(s.customers.email, lowered));
   const customer = customers[0] ?? null;
   const addresses = customer
     ? await db.drizzle
@@ -35,7 +38,10 @@ export async function exportCustomerData(db: SpcndDb, email: string): Promise<Cu
     .select()
     .from(s.downloadPermissions)
     .where(eq(s.downloadPermissions.userEmail, lowered));
-  const reviews = await db.drizzle.select().from(s.reviews).where(eq(s.reviews.authorEmail, lowered));
+  const reviews = await db.drizzle
+    .select()
+    .from(s.reviews)
+    .where(eq(s.reviews.authorEmail, lowered));
   const strip = (row: Record<string, unknown>) => {
     const { passwordHash: _passwordHash, ...rest } = row as Record<string, unknown> & {
       passwordHash?: unknown;
@@ -66,7 +72,7 @@ export async function anonymizeOrder(db: SpcndDb, orderId: number): Promise<void
       billingAddress2: '',
       billingCity: ANON_STRING,
       billingPostcode: '00000',
-      billingEmail: `deleted@site.invalid`,
+      billingEmail: 'deleted@site.invalid',
       billingPhone: '',
       shippingFirstName: ANON_STRING,
       shippingLastName: ANON_STRING,
@@ -138,11 +144,19 @@ export async function eraseCustomerData(
     await db.drizzle
       .update(s.reviews)
       .set({ authorName: ANON_STRING, authorEmail: 'deleted@site.invalid', customerId: null })
-      .where(inArray(s.reviews.id, reviewRows.map((r) => r.id)));
+      .where(
+        inArray(
+          s.reviews.id,
+          reviewRows.map((r) => r.id),
+        ),
+      );
     result.reviewsAnonymized = reviewRows.length;
   }
 
-  const customers = await db.drizzle.select().from(s.customers).where(eq(s.customers.email, lowered));
+  const customers = await db.drizzle
+    .select()
+    .from(s.customers)
+    .where(eq(s.customers.email, lowered));
   if (customers[0]) {
     await db.drizzle.delete(s.customers).where(eq(s.customers.id, customers[0].id));
     result.customerErased = true;
@@ -163,10 +177,7 @@ function retentionCutoff(option: { number: string | number; unit: string }): str
 
 /** The §17.1 retention jobs; register with the app's ScheduledJobs. */
 export function retentionJobs(db: SpcndDb, settings: SettingsService): ScheduledJob[] {
-  const trashOrdersWhere = async (
-    status: Order['status'],
-    settingKey: string,
-  ): Promise<number> => {
+  const trashOrdersWhere = async (status: Order['status'], settingKey: string): Promise<number> => {
     const option = await settings.getJson<{ number: string; unit: string }>(settingKey);
     const cutoff = option ? retentionCutoff(option) : null;
     if (!cutoff) return 0;

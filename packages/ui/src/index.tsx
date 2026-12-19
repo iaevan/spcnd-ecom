@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from 'react';
 
 /**
  * Minimal shadcn-style primitives (docs/AGENTS.md §9.3). Styling is Tailwind
@@ -11,7 +16,9 @@ export function Button({
   variant = 'default',
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'outline' | 'destructive' | 'ghost' }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'default' | 'outline' | 'destructive' | 'ghost';
+}) {
   const variants = {
     default: 'bg-violet-600 text-white hover:bg-violet-700',
     outline: 'border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50',
@@ -56,7 +63,11 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   );
 }
 
-export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
+export function Card({
+  title,
+  children,
+  actions,
+}: { title?: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
       {(title || actions) && (

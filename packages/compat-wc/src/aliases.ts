@@ -217,7 +217,10 @@ export const WC_HOOK_ALIASES: Record<string, string> = {
  * `{from}_to_{to}` must win over the plain `{to}` status pattern.
  */
 const DYNAMIC_PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
-  [/^woocommerce_order_status_([a-z0-9-]+)_to_([a-z0-9-]+)$/, (m) => `order.status.${m[1]}_to_${m[2]}`],
+  [
+    /^woocommerce_order_status_([a-z0-9-]+)_to_([a-z0-9-]+)$/,
+    (m) => `order.status.${m[1]}_to_${m[2]}`,
+  ],
   [/^woocommerce_order_status_([a-z0-9-]+)$/, (m) => `order.status.${m[1]}`],
   [
     /^woocommerce_payment_complete_order_status_([a-z0-9-]+)$/,

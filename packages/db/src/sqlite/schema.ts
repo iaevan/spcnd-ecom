@@ -136,7 +136,7 @@ export const media = sqliteTable(
     fileSize: integer('file_size'),
     dateCreated: ts('date_created').notNull(),
   },
-  (t) => [check('media_source_chk', sql.raw(`"source" IN (${inList(MEDIA_SOURCES)})`))],
+  (_t) => [check('media_source_chk', sql.raw(`"source" IN (${inList(MEDIA_SOURCES)})`))],
 );
 
 export const mediaLinks = sqliteTable(

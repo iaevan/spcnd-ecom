@@ -1,19 +1,19 @@
 import type { DbConfig, SpcndDb } from '@spacendigital/db';
 import {
   Container,
-  createToken,
   type PluginHost,
   type SpcndPlugin,
-  setupPlugins,
   TypedBus,
+  createToken,
+  setupPlugins,
 } from '@spacendigital/plugin-system';
+import { MemoryCacheAdapter } from './cache/memory-cache.js';
 import { CartService } from './cart/cart-service.js';
 import { ProductService } from './catalog/product-service.js';
 import { CheckoutService } from './checkout/checkout-service.js';
 import { CouponService } from './coupons/coupon-service.js';
 import { CustomerService } from './customers/customer-service.js';
 import { DownloadService } from './downloads/download-service.js';
-import { MemoryCacheAdapter } from './cache/memory-cache.js';
 import {
   afterRegisterPostType,
   afterRegisterTaxonomy,
@@ -34,17 +34,17 @@ import {
   CACHE_ADAPTER,
   type CacheAdapter,
   LOGGER,
-  type Logger,
   type LogLevel,
+  type Logger,
   MEDIA_ADAPTER,
   type MediaAdapter,
   QUEUE_ADAPTER,
   type QueueAdapter,
   SEARCH_ADAPTER,
-  type SearchAdapter,
   SESSION_STORE,
-  type SessionStore,
   SHIPPING_SERVICE,
+  type SearchAdapter,
+  type SessionStore,
   TAX_SERVICE,
 } from './services/interfaces.js';
 import { MemorySessionStore } from './sessions/session-service.js';

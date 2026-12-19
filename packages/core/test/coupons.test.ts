@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COUPON_ERROR_CODES, CouponError } from '../src/errors.js';
 import type { CouponValidationContext } from '../src/coupons/coupon-service.js';
+import { COUPON_ERROR_CODES, CouponError } from '../src/errors.js';
 import { createTestCore } from './helpers.js';
 
 const ctx = (over: Partial<CouponValidationContext> = {}): CouponValidationContext => ({
@@ -52,9 +52,9 @@ describe('CouponService validation pipeline (§9.10 order)', () => {
       amount: '5.0000',
       minimumAmount: '50.0000',
     });
-    expect(
-      await code(() => core.coupons.validate(minSpend, ctx({ subtotalMinor: 100000 }))),
-    ).toBe(COUPON_ERROR_CODES.MIN_SPEND_LIMIT_NOT_MET);
+    expect(await code(() => core.coupons.validate(minSpend, ctx({ subtotalMinor: 100000 })))).toBe(
+      COUPON_ERROR_CODES.MIN_SPEND_LIMIT_NOT_MET,
+    );
 
     const maxSpend = await core.coupons.create({
       code: 'max',

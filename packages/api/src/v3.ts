@@ -1,4 +1,5 @@
 import {
+  type SerializerContext,
   loadOrderRelations,
   loadProductRelations,
   serializeCoupon,
@@ -6,7 +7,6 @@ import {
   serializeOrder,
   serializeProduct,
   serializeReview,
-  type SerializerContext,
 } from '@spacendigital/compat-wc';
 import type { SpcndCore } from '@spacendigital/core';
 import type { Context } from 'hono';
@@ -141,11 +141,19 @@ export function createRestV3() {
     batchHandler({
       create: async (core, body) => {
         const product = await core.products.create(mapWcProductBody(body) as never);
-        return serializeProduct(product, await loadProductRelations(core, product), await ctxFor(core));
+        return serializeProduct(
+          product,
+          await loadProductRelations(core, product),
+          await ctxFor(core),
+        );
       },
       update: async (core, id, body) => {
         const product = await core.products.update(id, mapWcProductBody(body));
-        return serializeProduct(product, await loadProductRelations(core, product), await ctxFor(core));
+        return serializeProduct(
+          product,
+          await loadProductRelations(core, product),
+          await ctxFor(core),
+        );
       },
       delete: async (core, id) => {
         const product = await core.products.get(id);
@@ -183,7 +191,11 @@ export function createRestV3() {
   app.put('/orders/:id', async (c) => {
     const core = c.get('core');
     const id = intParam(c, 'id');
-    const body = (await c.req.json()) as { status?: string; set_paid?: boolean; transaction_id?: string };
+    const body = (await c.req.json()) as {
+      status?: string;
+      set_paid?: boolean;
+      transaction_id?: string;
+    };
     if (body.status) await core.orders.setStatus(id, body.status as never, undefined, true);
     if (body.set_paid) await core.orders.paymentComplete(id, body.transaction_id);
     const order = await core.orders.get(id);
@@ -193,7 +205,7 @@ export function createRestV3() {
   app.post(
     '/orders/batch',
     batchHandler({
-      create: async (core) => ({ error: 'order creation via v3 batch is not supported yet' }),
+      create: async (_core) => ({ error: 'order creation via v3 batch is not supported yet' }),
       update: async (core, id, body) => {
         if (body.status) await core.orders.setStatus(id, body.status as never, undefined, true);
         const order = await core.orders.get(id);

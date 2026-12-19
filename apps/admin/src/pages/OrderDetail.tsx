@@ -1,8 +1,17 @@
-import { Button, Card, Field, Input, moneyString, Select, StatusBadge, Table } from '@spacendigital/ui';
+import {
+  Button,
+  Card,
+  Field,
+  Input,
+  Select,
+  StatusBadge,
+  Table,
+  moneyString,
+} from '@spacendigital/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { api, type OrderRow } from '../api.js';
+import { type OrderRow, api } from '../api.js';
 
 interface NoteRow {
   id: number;
@@ -18,7 +27,15 @@ interface RefundRow {
   dateCreated: string;
 }
 
-const STATUSES = ['pending', 'processing', 'on-hold', 'completed', 'cancelled', 'refunded', 'failed'];
+const STATUSES = [
+  'pending',
+  'processing',
+  'on-hold',
+  'completed',
+  'cancelled',
+  'refunded',
+  'failed',
+];
 
 export function OrderDetailPage() {
   const { id } = useParams();
@@ -60,7 +77,8 @@ export function OrderDetailPage() {
     },
   });
   const refund = useMutation({
-    mutationFn: () => api.post(`/orders/${id}/refunds`, { amount: refundAmount, reason: refundReason }),
+    mutationFn: () =>
+      api.post(`/orders/${id}/refunds`, { amount: refundAmount, reason: refundReason }),
     onSuccess: () => {
       setRefundAmount('');
       setRefundReason('');
@@ -79,7 +97,9 @@ export function OrderDetailPage() {
       <div className="flex items-center gap-3">
         <h1 className="text-xl font-bold">Order #{o.id}</h1>
         <StatusBadge status={o.status} />
-        <span className="text-sm text-zinc-500">{o.dateCreated.slice(0, 19).replace('T', ' ')}</span>
+        <span className="text-sm text-zinc-500">
+          {o.dateCreated.slice(0, 19).replace('T', ' ')}
+        </span>
       </div>
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
@@ -121,7 +141,11 @@ export function OrderDetailPage() {
                   if (noteText.trim()) addNote.mutate();
                 }}
               >
-                <Input placeholder="Add a note…" value={noteText} onChange={(e) => setNoteText(e.target.value)} />
+                <Input
+                  placeholder="Add a note…"
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                />
                 <Button type="submit">Add</Button>
               </form>
             </div>
@@ -136,7 +160,9 @@ export function OrderDetailPage() {
               </p>
               <p className="text-zinc-500">{o.billingEmail}</p>
               <p className="text-zinc-500">{o.paymentMethodTitle || '—'}</p>
-              {o.customerNote && <p className="rounded bg-amber-50 p-2 text-xs">{o.customerNote}</p>}
+              {o.customerNote && (
+                <p className="rounded bg-amber-50 p-2 text-xs">{o.customerNote}</p>
+              )}
             </div>
           </Card>
 
@@ -148,7 +174,11 @@ export function OrderDetailPage() {
                 if (nextStatus) setStatus.mutate();
               }}
             >
-              <Select value={nextStatus} onChange={(e) => setNextStatus(e.target.value)} className="w-full">
+              <Select
+                value={nextStatus}
+                onChange={(e) => setNextStatus(e.target.value)}
+                className="w-full"
+              >
                 <option value="">Choose…</option>
                 {STATUSES.filter((s) => s !== o.status).map((s) => (
                   <option key={s}>{s}</option>

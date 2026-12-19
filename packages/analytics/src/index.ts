@@ -1,9 +1,9 @@
 import {
   ANALYTICS_SYNC,
+  SPCND_DB,
   customerCreated,
   customerUpdated,
   orderStatusChanged,
-  SPCND_DB,
 } from '@spacendigital/core';
 import { defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { DbAnalyticsSync } from './sync.js';

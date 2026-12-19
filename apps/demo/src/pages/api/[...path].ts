@@ -1,5 +1,5 @@
-import type { APIRoute } from 'astro';
 import { createApiRoute } from '@spacendigital/astro';
+import type { APIRoute } from 'astro';
 import { getApp } from '../../lib/app.js';
 
 export const prerender = false;

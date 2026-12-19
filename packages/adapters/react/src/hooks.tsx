@@ -1,5 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { createClient, type SpcndClient, type StoreCart, type StoreProduct } from './client.js';
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { type SpcndClient, type StoreCart, type StoreProduct, createClient } from './client.js';
 
 /** Dependency-free hooks over the typed client (no query library required). */
 
@@ -30,7 +38,11 @@ interface AsyncState<T> {
 
 export function useProducts(query: Record<string, string> = {}): AsyncState<StoreProduct[]> {
   const client = useSpcnd();
-  const [state, setState] = useState<AsyncState<StoreProduct[]>>({ data: null, loading: true, error: null });
+  const [state, setState] = useState<AsyncState<StoreProduct[]>>({
+    data: null,
+    loading: true,
+    error: null,
+  });
   const key = JSON.stringify(query);
   useEffect(() => {
     let live = true;
@@ -74,7 +86,8 @@ export function useCart() {
     refresh,
     addItem: (productId: number, quantity = 1, variationId?: number) =>
       wrap(() => client.cart.addItem({ productId, quantity, variationId })),
-    setQuantity: (key: string, quantity: number) => wrap(() => client.cart.setQuantity(key, quantity)),
+    setQuantity: (key: string, quantity: number) =>
+      wrap(() => client.cart.setQuantity(key, quantity)),
     removeItem: (key: string) => wrap(() => client.cart.removeItem(key)),
     applyCoupon: (code: string) => wrap(() => client.cart.applyCoupon(code)),
     removeCoupon: (code: string) => wrap(() => client.cart.removeCoupon(code)),

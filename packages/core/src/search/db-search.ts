@@ -17,7 +17,7 @@ export class DbSearchAdapter implements SearchAdapter {
       switch (this.db.dialect) {
         case 'sqlite': {
           const rows = await this.db.queryRaw<{ id: number }>(
-            `SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? LIMIT ?`,
+            'SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? LIMIT ?',
             [ftsQuote(term), limit],
           );
           return rows.map((r) => Number(r.id));

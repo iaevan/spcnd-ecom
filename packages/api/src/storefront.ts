@@ -118,7 +118,9 @@ export function storefrontRoutes() {
   return app;
 }
 
-function serializeCart(calculated: Awaited<ReturnType<import('@spacendigital/core').CartService['calculate']>>) {
+function serializeCart(
+  calculated: Awaited<ReturnType<import('@spacendigital/core').CartService['calculate']>>,
+) {
   return {
     items: calculated.lines.map((line) => ({
       key: line.key,

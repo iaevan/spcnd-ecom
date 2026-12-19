@@ -1,4 +1,4 @@
-import { createSpcndCore, PAYMENT_SERVICE, type SpcndCore } from '@spacendigital/core';
+import { PAYMENT_SERVICE, type SpcndCore, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import PaymentsPlugin from '../src/index.js';

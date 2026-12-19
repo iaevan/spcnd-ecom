@@ -5,7 +5,7 @@ import type {
   OrderService,
   SettingsService,
 } from '@spacendigital/core';
-import { currencySymbol, SpcndError } from '@spacendigital/core';
+import { SpcndError, currencySymbol } from '@spacendigital/core';
 import { Money } from '@spacendigital/types';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -45,7 +45,8 @@ export class DbEmailService implements EmailService {
   /** True when the template is enabled and the message was handed to the transport. */
   async sendTransactional(templateId: string, payload: Record<string, unknown>): Promise<void> {
     const template = EMAIL_TEMPLATES[templateId as EmailTemplateId];
-    if (!template) throw new SpcndError(`Unknown email template "${templateId}"`, 'unknown_email_template');
+    if (!template)
+      throw new SpcndError(`Unknown email template "${templateId}"`, 'unknown_email_template');
     const { settings } = this.deps;
 
     const allSettings = await settings.getJson<Record<string, TemplateSettings>>('email_settings');
@@ -53,7 +54,9 @@ export class DbEmailService implements EmailService {
     if (!(config.enabled ?? template.defaultEnabled)) return;
 
     const order =
-      typeof payload.orderId === 'number' ? await this.deps.orders.find(payload.orderId) : undefined;
+      typeof payload.orderId === 'number'
+        ? await this.deps.orders.find(payload.orderId)
+        : undefined;
     const orderData = order ? await this.orderData(order) : undefined;
 
     const to = await this.resolveRecipient(template.customerFacing, config, order, payload);
@@ -73,10 +76,11 @@ export class DbEmailService implements EmailService {
       this.substitutePlaceholders(input, theme.storeName, order, orderData);
     const heading = substitute(config.heading ?? template.defaultHeading);
     const subject = substitute(config.subject ?? template.defaultSubject);
-    const html = `<!doctype html>${renderToStaticMarkup(template.render(templatePayload, heading))}`.replaceAll(
-      '{site_title}',
-      theme.storeName,
-    );
+    const html =
+      `<!doctype html>${renderToStaticMarkup(template.render(templatePayload, heading))}`.replaceAll(
+        '{site_title}',
+        theme.storeName,
+      );
 
     await this.deps.transport().send({
       to,
@@ -127,7 +131,10 @@ export class DbEmailService implements EmailService {
       bodyBackgroundColor: await settings.getString('email_body_background_color'),
       textColor: await settings.getString('email_text_color'),
       storeName,
-      footerText: (await settings.getString('email_footer_text')).replaceAll('{site_title}', storeName),
+      footerText: (await settings.getString('email_footer_text')).replaceAll(
+        '{site_title}',
+        storeName,
+      ),
     };
   }
 

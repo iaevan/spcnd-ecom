@@ -1,16 +1,16 @@
 import {
-  customerCreated,
   EMAIL_SERVICE,
   EMAIL_TRANSPORT,
   type EmailTransport,
   LOGGER,
-  newCustomerNote,
   ORDER_SERVICE,
-  orderPartiallyRefunded,
+  SETTINGS_SERVICE,
+  customerCreated,
+  newCustomerNote,
   orderFullyRefunded,
+  orderPartiallyRefunded,
   orderStatusChanged,
   resetPasswordNotification,
-  SETTINGS_SERVICE,
 } from '@spacendigital/core';
 import { defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { DbEmailService } from './service.js';
@@ -18,7 +18,12 @@ import { ConsoleTransport } from './transports.js';
 
 export { EMAIL_TEMPLATES, type EmailTemplateId } from './templates/definitions.js';
 export { DbEmailService, type TemplateSettings } from './service.js';
-export { ConsoleTransport, ResendTransport, SendGridTransport, SmtpTransport } from './transports.js';
+export {
+  ConsoleTransport,
+  ResendTransport,
+  SendGridTransport,
+  SmtpTransport,
+} from './transports.js';
 
 /**
  * Email plugin (RESUME step 8): registers the EmailService (console transport
@@ -68,8 +73,10 @@ export const EmailPlugin = defineSpcndPlugin({
       if (to === 'processing') {
         await emails().sendTransactional('customer_processing_order', { orderId });
       }
-      if (to === 'completed') await emails().sendTransactional('customer_completed_order', { orderId });
-      if (to === 'cancelled') await emails().sendTransactional('customer_cancelled_order', { orderId });
+      if (to === 'completed')
+        await emails().sendTransactional('customer_completed_order', { orderId });
+      if (to === 'cancelled')
+        await emails().sendTransactional('customer_cancelled_order', { orderId });
     });
 
     bus.on(orderFullyRefunded, async ({ orderId }) => {

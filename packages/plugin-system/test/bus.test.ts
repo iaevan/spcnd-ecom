@@ -80,7 +80,12 @@ describe('setupPlugins', () => {
 
   it('orders by requires and enforces capabilities', async () => {
     const order: string[] = [];
-    const a = defineSpcndPlugin({ id: 'a', version: '1.0.0', requires: ['b'], setup: () => void order.push('a') });
+    const a = defineSpcndPlugin({
+      id: 'a',
+      version: '1.0.0',
+      requires: ['b'],
+      setup: () => void order.push('a'),
+    });
     const b = defineSpcndPlugin({ id: 'b', version: '1.0.0', setup: () => void order.push('b') });
     await setupPlugins([a, b], host());
     expect(order).toEqual(['b', 'a']);

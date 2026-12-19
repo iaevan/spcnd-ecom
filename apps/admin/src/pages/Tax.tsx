@@ -20,7 +20,12 @@ export function TaxPage() {
   const [form, setForm] = useState({ country: '', state: '', name: 'Tax', rate: '' });
   const create = useMutation({
     mutationFn: () =>
-      api.post('/taxes', { ...form, country: form.country.toUpperCase(), state: form.state.toUpperCase(), rate: Number(form.rate).toFixed(4) }),
+      api.post('/taxes', {
+        ...form,
+        country: form.country.toUpperCase(),
+        state: form.state.toUpperCase(),
+        rate: Number(form.rate).toFixed(4),
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['taxes'] }),
   });
 
@@ -36,23 +41,43 @@ export function TaxPage() {
           }}
         >
           <Field label="Country">
-            <Input className="w-20" maxLength={2} placeholder="US" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
+            <Input
+              className="w-20"
+              maxLength={2}
+              placeholder="US"
+              value={form.country}
+              onChange={(e) => setForm({ ...form, country: e.target.value })}
+            />
           </Field>
           <Field label="State">
-            <Input className="w-20" placeholder="CA" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            <Input
+              className="w-20"
+              placeholder="CA"
+              value={form.state}
+              onChange={(e) => setForm({ ...form, state: e.target.value })}
+            />
           </Field>
           <Field label="Name">
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
           <Field label="Rate %">
-            <Input className="w-24" type="number" step="0.0001" value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} required />
+            <Input
+              className="w-24"
+              type="number"
+              step="0.0001"
+              value={form.rate}
+              onChange={(e) => setForm({ ...form, rate: e.target.value })}
+              required
+            />
           </Field>
           <Button type="submit">Add</Button>
         </form>
       </Card>
       <div className="rounded-lg border border-zinc-200 bg-white">
         {rates.data && rates.data.length > 0 ? (
-          <Table headers={['Country', 'State', 'Name', 'Rate %', 'Priority', 'Compound', 'Shipping']}>
+          <Table
+            headers={['Country', 'State', 'Name', 'Rate %', 'Priority', 'Compound', 'Shipping']}
+          >
             {rates.data.map((r) => (
               <tr key={r.id}>
                 <td className="px-3 py-2">{r.country || '*'}</td>

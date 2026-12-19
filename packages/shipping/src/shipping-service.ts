@@ -1,10 +1,10 @@
 import {
   CONTINENTS,
-  filterPackageRates,
-  postcodeLocationMatches,
   type ShippingPackage,
   type ShippingRateQuote,
   type ShippingService,
+  filterPackageRates,
+  postcodeLocationMatches,
 } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
@@ -76,7 +76,11 @@ export class DbShippingService implements ShippingService {
       if (quote) quotes.push(quote);
     }
     if (!bus) return quotes;
-    return (await bus.applyFilters(filterPackageRates, quotes as unknown as Record<string, unknown>, pkg)) as unknown as ShippingRateQuote[];
+    return (await bus.applyFilters(
+      filterPackageRates,
+      quotes as unknown as Record<string, unknown>,
+      pkg,
+    )) as unknown as ShippingRateQuote[];
   }
 
   /**
@@ -111,10 +115,16 @@ export class DbShippingService implements ShippingService {
       if (postcodes.length > 0 && !postcodeMatched) continue;
 
       let score: number;
-      if (regions.some((l) => l.locationType === 'state' && l.locationCode.toUpperCase() === stateCode)) {
+      if (
+        regions.some(
+          (l) => l.locationType === 'state' && l.locationCode.toUpperCase() === stateCode,
+        )
+      ) {
         score = 3;
       } else if (
-        regions.some((l) => l.locationType === 'country' && l.locationCode.toUpperCase() === country)
+        regions.some(
+          (l) => l.locationType === 'country' && l.locationCode.toUpperCase() === country,
+        )
       ) {
         score = 2;
       } else if (
@@ -182,7 +192,8 @@ export class DbShippingService implements ShippingService {
       }
       const classAmounts: number[] = [];
       for (const [key, group] of groups) {
-        const expr = key === 'no_class' ? (settings.noClassCost ?? classCosts.no_class) : classCosts[key];
+        const expr =
+          key === 'no_class' ? (settings.noClassCost ?? classCosts.no_class) : classCosts[key];
         if (expr === undefined || expr === '') continue;
         classAmounts.push(evaluateCost(expr, group));
       }

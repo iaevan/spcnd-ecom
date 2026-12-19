@@ -1,6 +1,6 @@
+import { migrate } from '../migrate.js';
 import { mysql } from '../mysql/connect.js';
 import { postgres } from '../postgres/connect.js';
-import { migrate } from '../migrate.js';
 import { sqlite } from '../sqlite/connect.js';
 import type { DbConfig } from '../types.js';
 

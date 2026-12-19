@@ -121,5 +121,10 @@ export interface RevenueReport {
   refundsMinor: number;
   totalSalesMinor: number;
   avgOrderValueMinor: number;
-  intervals: { date: string; ordersCount: number; grossSalesMinor: number; netRevenueMinor: number }[];
+  intervals: {
+    date: string;
+    ordersCount: number;
+    grossSalesMinor: number;
+    netRevenueMinor: number;
+  }[];
 }

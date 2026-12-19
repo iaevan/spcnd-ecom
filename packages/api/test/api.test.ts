@@ -1,5 +1,5 @@
 import AnalyticsPlugin from '@spacendigital/analytics';
-import { createSpcndCore, type SpcndCore } from '@spacendigital/core';
+import { createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import { createApi } from '../src/index.js';
@@ -92,7 +92,10 @@ describe('api', () => {
     const product = await core.products.create({ name: 'Cart item', regularPrice: '10.0000' });
     await core.coupons.create({ code: 'ten', discountType: 'percent', amount: '10.0000' });
 
-    const add = await app.request('/api/store/cart/items', json({ productId: product.id, quantity: 3 }));
+    const add = await app.request(
+      '/api/store/cart/items',
+      json({ productId: product.id, quantity: 3 }),
+    );
     expect(add.status).toBe(201);
     const cookie = cookieOf(add);
     expect(cookie).toMatch(/^spcnd_session=/);
@@ -150,9 +153,9 @@ describe('api', () => {
     expect(await gateways.json()).toEqual([]);
 
     const status = await app.request('/api/v1/system_status');
-    expect(((await status.json()) as { security: { pending: string[] } }).security.pending).toContain(
-      'S4 auth',
-    );
+    expect(
+      ((await status.json()) as { security: { pending: string[] } }).security.pending,
+    ).toContain('S4 auth');
     await core.close();
   });
 
@@ -164,7 +167,10 @@ describe('api', () => {
       body: JSON.stringify({ currency: 'EUR' }),
     });
     expect(await core.settings.getString('currency')).toBe('EUR');
-    const countries = (await (await app.request('/api/v1/data/countries')).json()) as Record<string, string>;
+    const countries = (await (await app.request('/api/v1/data/countries')).json()) as Record<
+      string,
+      string
+    >;
     expect(countries.US).toBeDefined();
     await core.close();
   });

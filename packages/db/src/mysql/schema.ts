@@ -135,7 +135,7 @@ export const media = mysqlTable(
     fileSize: bigint('file_size', { mode: 'number' }),
     dateCreated: ts('date_created').notNull(),
   },
-  (t) => [check('media_source_chk', sql.raw(`\`source\` IN (${inList(MEDIA_SOURCES)})`))],
+  (_t) => [check('media_source_chk', sql.raw(`\`source\` IN (${inList(MEDIA_SOURCES)})`))],
 );
 
 export const mediaLinks = mysqlTable(
@@ -854,7 +854,7 @@ export const reviews = mysqlTable(
   },
   (t) => [
     index('reviews_product_status_idx').on(t.productId, t.status),
-    check('reviews_rating_chk', sql.raw(`\`rating\` BETWEEN 1 AND 5`)),
+    check('reviews_rating_chk', sql.raw('`rating` BETWEEN 1 AND 5')),
     check('reviews_status_chk', sql.raw(`\`status\` IN (${inList(REVIEW_STATUSES)})`)),
   ],
 );

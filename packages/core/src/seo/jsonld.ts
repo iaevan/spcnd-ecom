@@ -133,7 +133,7 @@ export function orderJsonLd(
     priceCurrency: order.currency,
     price: Money.fromDb(order.total).toFixed(2),
     orderDate: order.dateCreated,
-    orderStatus: `https://schema.org/OrderProcessing`,
+    orderStatus: 'https://schema.org/OrderProcessing',
     customer: {
       '@type': 'Person',
       name: `${order.billingFirstName} ${order.billingLastName}`.trim(),

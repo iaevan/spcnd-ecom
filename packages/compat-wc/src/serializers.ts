@@ -173,7 +173,10 @@ function itemMeta(item: OrderItem): WcMetaData[] {
   return (item.metaData ?? []).map((m, i) => ({ id: m.id ?? i + 1, key: m.key, value: m.value }));
 }
 
-function itemTaxes(item: OrderItem, decimals: number): { id: number; total: string; subtotal: string }[] {
+function itemTaxes(
+  item: OrderItem,
+  decimals: number,
+): { id: number; total: string; subtotal: string }[] {
   const total = item.taxes?.total ?? {};
   const subtotal = item.taxes?.subtotal ?? {};
   return Object.keys(total).map((rateId) => ({
@@ -190,8 +193,7 @@ export function serializeOrder(
 ): Record<string, unknown> {
   const d = ctx.decimals;
   const byType = (type: OrderItem['type']) => rel.items.filter((i) => i.type === type);
-  const metaOf = (item: OrderItem, key: string) =>
-    item.metaData?.find((m) => m.key === key)?.value;
+  const metaOf = (item: OrderItem, key: string) => item.metaData?.find((m) => m.key === key)?.value;
 
   return {
     id: order.id,
@@ -271,7 +273,9 @@ export function serializeOrder(
     })),
     tax_lines: byType('tax').map((item) => ({
       id: item.id,
-      rate_code: String(metaOf(item, 'label') ?? item.name).toUpperCase().replace(/\s+/g, '-'),
+      rate_code: String(metaOf(item, 'label') ?? item.name)
+        .toUpperCase()
+        .replace(/\s+/g, '-'),
       rate_id: Number(metaOf(item, 'rate_id') ?? 0),
       label: String(metaOf(item, 'label') ?? item.name),
       compound: Boolean(metaOf(item, 'compound') ?? false),

@@ -1,10 +1,19 @@
-import { EmptyState, moneyString, Select, StatusBadge, Table } from '@spacendigital/ui';
+import { EmptyState, Select, StatusBadge, Table, moneyString } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type OrderRow } from '../api.js';
+import { type OrderRow, api } from '../api.js';
 
-const STATUSES = ['', 'pending', 'processing', 'on-hold', 'completed', 'cancelled', 'refunded', 'failed'];
+const STATUSES = [
+  '',
+  'pending',
+  'processing',
+  'on-hold',
+  'completed',
+  'cancelled',
+  'refunded',
+  'failed',
+];
 
 export function OrdersPage() {
   const [status, setStatus] = useState('');
@@ -31,7 +40,10 @@ export function OrdersPage() {
             {orders.data.map((o) => (
               <tr key={o.id} className="hover:bg-zinc-50">
                 <td className="px-3 py-2">
-                  <Link className="font-medium text-violet-700 hover:underline" to={`/orders/${o.id}`}>
+                  <Link
+                    className="font-medium text-violet-700 hover:underline"
+                    to={`/orders/${o.id}`}
+                  >
                     #{o.id}
                   </Link>
                 </td>
