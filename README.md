@@ -80,9 +80,13 @@ pnpm depcruise         # enforces the package dependency rules
 pnpm test:e2e          # Playwright against apps/demo (needs a Chromium install)
 ```
 
-Any current Node release works (22 or newer). The SQLite driver ships prebuilt binaries for
-macOS, Linux and Windows on x64 and arm64, so installing compiles nothing and needs no Xcode
-or build tools.
+Any current Node release works (22 or newer, no upper limit). `better-sqlite3` ships prebuilt
+binaries for macOS, Linux and Windows (x64 and arm64), and the workspace tells pnpm to skip its
+node-gyp step, so installing needs no compiler, Python or Xcode tools. If `pnpm install` still
+fails, run `pnpm install --reporter=append-only` to see the real error.
+
+After pulling new changes, run `pnpm install` and then `pnpm build` (or just start the demo:
+its `dev` script builds the workspace packages first).
 
 Postgres and MySQL integration runs need `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL`
 pointing at empty databases.

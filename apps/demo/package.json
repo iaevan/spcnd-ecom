@@ -5,7 +5,8 @@
   "description": "spcnd-ecom demo storefront: Astro SSR store wired end-to-end through the library",
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
+    "deps": "turbo run build --filter=@spacendigital/demo^... --output-logs=errors-only",
+    "dev": "pnpm run deps && astro dev",
     "build": "astro build",
     "preview": "node ./dist/server/entry.mjs",
     "test:e2e": "playwright test"
