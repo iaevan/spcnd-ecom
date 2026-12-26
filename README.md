@@ -58,6 +58,7 @@ export default { fetch: app.api.createHandler() };
 | [`@spacendigital/shipping`](packages/shipping) | Zones, flat rate, free shipping, local pickup |
 | [`@spacendigital/email`](packages/email) | 22 transactional templates and transports |
 | [`@spacendigital/reviews`](packages/reviews) | Reviews, moderation, rating sync |
+| [`@spacendigital/marketing`](packages/marketing) | An email list that people join and leave themselves. Not in `spcnd-ecom`: add it if you want it |
 | [`@spacendigital/analytics`](packages/analytics) | Reports and leaderboards |
 | [`@spacendigital/db`](packages/db) | Schemas for three databases, migrations, seeding |
 | [`@spacendigital/plugin-system`](packages/plugin-system) | Typed bus, container, plugin contract |

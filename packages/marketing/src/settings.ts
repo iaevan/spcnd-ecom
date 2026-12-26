@@ -1,0 +1,91 @@
+import { type SettingsService, SpcndError } from '@spacendigital/core';
+
+/**
+ * Everything a shopper or a reader of the emails gets to see. The owner can change each
+ * one, or put it in another language. `{shop}` becomes the name of the shop.
+ */
+export const DEFAULT_WORDS = {
+  /** For screen readers and hyphens: `en`, `de`, `ar`. */
+  language: 'en',
+  /** Stands beside the address in the form, and is kept as what they agreed to. */
+  promise: 'Offers and news from {shop}, about twice a month. You can leave at any time.',
+  almostDone: "Almost done. Press the button in the email we've just sent you.",
+  onTheList: "You're on the list.",
+  wrongAddress: "That doesn't look like an email address.",
+  tooOften: 'That was a bit much at once. Please try again in ten minutes.',
+  backToShop: 'Back to {shop}',
+
+  confirmSubject: 'Do you want emails from {shop}?',
+  confirmText: 'Someone, hopefully you, signed up for emails from {shop} with this address.',
+  confirmButton: 'Yes, sign me up',
+  confirmIgnore: "Wasn't it you? Then do nothing, and you won't get any.",
+  confirmed: "You're on the list. Thank you!",
+  linkTooOld: "This link doesn't work any more. Sign up again to get a new one.",
+
+  leaveQuestion: 'Do you want to stop getting offers and news from {shop}?',
+  leaveButton: 'Yes, take me off the list',
+  left: "You're off the list, and won't get any more offers or news.",
+  linkUnknown:
+    "This link doesn't work. Try the one in the newest email, or answer that email and ask us to take you off.",
+};
+
+export type Words = typeof DEFAULT_WORDS;
+
+export interface MarketingSettings {
+  /** Whether people have to press a button in an email before they are on the list. */
+  confirm: boolean;
+  words: Words;
+}
+
+const KEY = 'marketing';
+const MAX_LENGTH = 1000;
+
+const wrong = (message: string) => new SpcndError(message, 'invalid_marketing_settings', 400);
+
+/** What the owner set, on top of what comes with the package. */
+export class MarketingSettingsStore {
+  constructor(private readonly settings: SettingsService) {}
+
+  async get(): Promise<MarketingSettings> {
+    const { confirm = true, words } = await this.changes();
+    return { confirm, words: { ...DEFAULT_WORDS, ...words } };
+  }
+
+  /** The words as they are shown, with the name of the shop in them. */
+  async words(): Promise<Words> {
+    const { words } = await this.get();
+    const shop = await this.settings.getString('store_name');
+    return Object.fromEntries(
+      Object.entries(words).map(([key, text]) => [key, text.replaceAll('{shop}', () => shop)]),
+    ) as Words;
+  }
+
+  /** Changes only what is given. An empty text brings back the one that came with the package. */
+  async save(input: { confirm?: unknown; words?: unknown }): Promise<MarketingSettings> {
+    const { confirm, words = {} } = input;
+    if (confirm !== undefined && typeof confirm !== 'boolean') {
+      throw wrong('confirm is true or false.');
+    }
+    if (typeof words !== 'object' || words === null) {
+      throw wrong('words is an object with a text for each name.');
+    }
+    const saved = await this.changes();
+    const all: Partial<Words> = { ...saved.words };
+    for (const [key, text] of Object.entries(words)) {
+      if (!Object.hasOwn(DEFAULT_WORDS, key)) {
+        throw wrong(`There is no text called "${key}".`);
+      }
+      if (typeof text !== 'string' || text.length > MAX_LENGTH) {
+        throw wrong(`"${key}" is a text of at most ${MAX_LENGTH} letters.`);
+      }
+      if (text.trim()) all[key as keyof Words] = text.trim();
+      else delete all[key as keyof Words];
+    }
+    await this.settings.set(KEY, { confirm: confirm ?? saved.confirm, words: all });
+    return this.get();
+  }
+
+  private async changes(): Promise<{ confirm?: boolean; words?: Partial<Words> }> {
+    return JSON.parse((await this.settings.getString(KEY)) || '{}');
+  }
+}

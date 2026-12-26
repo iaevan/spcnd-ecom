@@ -21,7 +21,14 @@ import { createRestV3, ctxFor } from './v3.js';
 export { createRestV3 } from './v3.js';
 export { storefrontRoutes, type StorefrontOptions } from './storefront.js';
 export { addRoutes, shopperOf, type PluginRoutes } from './plugin-routes.js';
-export { createRouter, devTrustAllAuth, errorHandler } from './shared.js';
+export {
+  createRouter,
+  devTrustAllAuth,
+  errorHandler,
+  intParam,
+  pageQuery,
+  setListHeaders,
+} from './shared.js';
 export type { ApiEnv, Shopper } from './shared.js';
 export {
   LoginThrottle,
