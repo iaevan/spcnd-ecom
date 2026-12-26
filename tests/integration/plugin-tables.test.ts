@@ -7,6 +7,7 @@ import {
   type SpcndPlugin,
   createSpcndApp,
   defineSpcndPlugin,
+  describeTables,
   rollback,
   sqlite,
 } from 'spcnd-ecom';
@@ -100,6 +101,77 @@ CREATE INDEX acme_starts_reason_idx ON acme_starts (reason);`,
         'acme/starts:0001_initial',
         'other/notes:0001_initial',
         'acme/starts:0002_reason',
+      ]);
+    });
+
+    it('are described once, and give back what went in', async () => {
+      const tables = describeTables((t) => ({
+        gifts: t.table('acme_gifts', {
+          id: t.id(),
+          orderId: t.ref('order_id').notNull(),
+          name: t.text('name', 100).notNull(),
+          note: t.longText('note').notNull(),
+          pieces: t.int('pieces').notNull(),
+          wrapped: t.bool('wrapped').notNull(),
+          price: t.money('price').notNull(),
+          sentAt: t.ts('sent_at'),
+          extra: t.json('extra').$type<{ color: string }>().notNull(),
+        }),
+      }));
+      const make = (types: Record<'id' | 'bool' | 'money' | 'ts' | 'json', string>) => {
+        const sql = `CREATE TABLE acme_gifts (
+          id ${types.id}, order_id BIGINT NOT NULL, name VARCHAR(100) NOT NULL, note TEXT NOT NULL,
+          pieces INTEGER NOT NULL, wrapped ${types.bool} NOT NULL, price ${types.money} NOT NULL,
+          sent_at ${types.ts}, extra ${types.json} NOT NULL)`;
+        return [{ name: '0001_initial', sql }];
+      };
+      const gift = {
+        orderId: 9_007_199_254_740_991,
+        name: 'Teapot',
+        note: 'For Zoë 🎁'.repeat(500),
+        pieces: 2,
+        wrapped: true,
+        price: '19.9000',
+        sentAt: '2026-12-26T09:30:00.123Z',
+        extra: { color: 'blue' },
+      };
+      const found: unknown[] = [];
+      const gifts = defineSpcndPlugin({
+        id: 'acme/gifts',
+        version: '1.0.0',
+        migrations: {
+          sqlite: make({
+            id: 'INTEGER PRIMARY KEY AUTOINCREMENT',
+            bool: 'INTEGER',
+            money: 'INTEGER',
+            ts: 'TEXT',
+            json: 'TEXT',
+          }),
+          postgres: make({
+            id: 'BIGSERIAL PRIMARY KEY',
+            bool: 'BOOLEAN',
+            money: 'NUMERIC(19, 4)',
+            ts: 'TIMESTAMPTZ',
+            json: 'JSONB',
+          }),
+          mysql: make({
+            id: 'BIGINT AUTO_INCREMENT PRIMARY KEY',
+            bool: 'BOOLEAN',
+            money: 'DECIMAL(19, 4)',
+            ts: 'DATETIME(3)',
+            json: 'JSON',
+          }),
+        },
+        async setup({ container }) {
+          const db = container.resolve(SPCND_DB);
+          await db.drizzle.insert(tables(db).gifts).values([gift, { ...gift, sentAt: null }]);
+          found.push(...(await db.drizzle.select().from(tables(db).gifts)));
+        },
+      });
+      await look([gifts], 'SELECT 1');
+      expect(found).toEqual([
+        { id: 1, ...gift },
+        { id: 2, ...gift, sentAt: null },
       ]);
     });
 

@@ -39,4 +39,32 @@ shop on Cloudflare has no disk. Several statements go on lines of their own with
 `--> statement-breakpoint` between them, as drizzle-kit writes them. Tables stay when a plugin is
 taken out of the shop.
 
+To read and write them without SQL, describe the tables once for all three databases:
+
+```ts
+const tables = describeTables((t) => ({
+  notes: t.table('gift_notes', {
+    id: t.id(),
+    orderId: t.ref('order_id').notNull(),
+    note: t.text('note', 200).notNull(),
+    price: t.money('price').notNull(),
+    createdAt: t.ts('created_at').notNull(),
+  }),
+}));
+
+await db.drizzle.select().from(tables(db).notes);
+```
+
+| | SQLite | PostgreSQL | MySQL | In the app |
+| --- | --- | --- | --- | --- |
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | `BIGSERIAL PRIMARY KEY` | `BIGINT AUTO_INCREMENT PRIMARY KEY` | `12` |
+| `ref` | `INTEGER` | `BIGINT` | `BIGINT` | `12` |
+| `int` | `INTEGER` | `INTEGER` | `INT` | `3` |
+| `text(name, length)` | `TEXT` | `TEXT` | `VARCHAR(length)` | `'blue'` |
+| `longText` | `TEXT` | `TEXT` | `TEXT` | `'blue'` |
+| `bool` | `INTEGER` | `BOOLEAN` | `BOOLEAN` | `true` |
+| `money` | `INTEGER` | `NUMERIC(19, 4)` | `DECIMAL(19, 4)` | `'19.9000'` |
+| `ts` | `TEXT` | `TIMESTAMPTZ` | `DATETIME(3)` | `'2026-12-26T09:30:00.000Z'` |
+| `json` | `TEXT` | `JSONB` | `JSON` | `{ color: 'blue' }` |
+
 Part of [spcnd-ecom](../../README.md).

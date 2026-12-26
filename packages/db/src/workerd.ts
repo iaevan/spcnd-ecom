@@ -4,6 +4,7 @@
  * from `durableObject()` in @spacendigital/cloudflare.
  */
 export { defaultMigrationsDir, migrate, rollback } from './migrate.js';
+export { describeTables, type TableKit } from './plugin-tables.js';
 export { runSeed } from './seed.js';
 export * as sqliteSchema from './sqlite/schema.js';
 
