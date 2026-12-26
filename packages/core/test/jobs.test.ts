@@ -1,9 +1,9 @@
-import { migrate, sqlite } from '@spacendigital/db';
 import { defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SCHEDULED_JOBS, createSpcndCore } from '../src/app.js';
+import { SCHEDULED_JOBS } from '../src/app.js';
 import { readSchedule } from '../src/jobs/schedule.js';
 import { ScheduledJobs } from '../src/jobs/scheduled.js';
+import { createTestCore } from './helpers.js';
 
 /** A server that asks for due jobs every minute. */
 function server(schedules: Record<string, string>) {
@@ -113,9 +113,7 @@ describe('scheduled jobs', () => {
           .register({ name: 'acme.nightly', schedule: '0 3 * * *', run });
       },
     });
-    const db = await sqlite(':memory:').connect();
-    await migrate(db);
-    const core = await createSpcndCore({ db, plugins: [plugin] });
+    const core = await createTestCore({ plugins: [plugin] });
     expect(await core.jobs.runDue()).toContain('acme.nightly');
     expect(calls).toBe(1);
     await core.close();
