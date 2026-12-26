@@ -1,44 +1,6 @@
-import AnalyticsPlugin from '@spacendigital/analytics';
-import { AUTH_SERVICE, createAuthPlugin } from '@spacendigital/auth';
-import { createSpcndCore } from '@spacendigital/core';
-import { migrate, sqlite } from '@spacendigital/db';
 import { StripeGateway, createPaymentsPlugin } from '@spacendigital/payments';
-import type { SpcndPlugin } from '@spacendigital/plugin-system';
 import { describe, expect, it } from 'vitest';
-import { createApi } from '../src/index.js';
-
-const SECRET = 'api-test-secret-0123456789';
-
-/**
- * App with auth wired; `app.request` sends an admin bearer token, `raw` sends
- * nothing (storefront / public calls).
- */
-async function createApp(plugins: SpcndPlugin[] = []) {
-  const db = await sqlite(':memory:').connect();
-  await migrate(db);
-  const core = await createSpcndCore({
-    db,
-    plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 }), ...plugins],
-  });
-  const raw = createApi(core, { secret: SECRET, secureCookies: false });
-  const auth = core.container.resolve(AUTH_SERVICE);
-  await auth.register({ email: 'admin@example.com', password: 'admin-password', role: 'admin' });
-  const { token } = await auth.login('admin@example.com', 'admin-password');
-  const app = {
-    request(path: string, init: RequestInit = {}) {
-      const headers = new Headers(init.headers);
-      if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
-      return raw.request(path, { ...init, headers });
-    },
-  };
-  return { core, app, raw, auth };
-}
-
-const json = (body: unknown): RequestInit => ({
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
+import { createApp, json } from './helpers.js';
 
 const BILLING = {
   firstName: 'Ada',

@@ -83,6 +83,8 @@ export interface ShippingRateQuote {
 
 export interface ShippingService {
   getRatesForPackage(pkg: ShippingPackage): Promise<ShippingRateQuote[]>;
+  /** Whether the shop has set up any way to ship. Without this, it counts as yes. */
+  hasMethods?(): Promise<boolean>;
 }
 
 // --- Payments --------------------------------------------------------------
@@ -277,6 +279,7 @@ export interface ReviewsService {
     customerId?: number | null;
   }): Promise<number>;
   setStatus(reviewId: number, status: string): Promise<void>;
+  delete(reviewId: number): Promise<void>;
   /** Recompute average_rating / rating_counts / review_count on the product. */
   syncProductRating(productId: number): Promise<void>;
 }

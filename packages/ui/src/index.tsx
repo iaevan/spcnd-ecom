@@ -151,15 +151,3 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     </label>
   );
 }
-
-/** Formats integer minor units (4dp) for display. */
-export function money(minor: number, symbol = '$'): string {
-  const sign = minor < 0 ? '-' : '';
-  return `${sign}${symbol}${(Math.abs(minor) / 10000).toFixed(2)}`;
-}
-
-/** Formats a stored fixed-decimal money string for display. */
-export function moneyString(value: string | null, symbol = '$'): string {
-  if (value === null || value === '') return '—';
-  return `${symbol}${Number(value).toFixed(2)}`;
-}

@@ -91,6 +91,21 @@ describe('email package', () => {
     await core.close();
   });
 
+  it('writes amounts the way the shop does', async () => {
+    const transport = new ConsoleTransport();
+    const core = await createCore(transport);
+    await core.settings.set('currency', 'EUR');
+    await core.settings.set('currency_pos', 'right_space');
+    await core.settings.set('price_decimal_sep', ',');
+    await core.settings.set('price_thousand_sep', '.');
+    const product = await core.products.create({ name: 'Sofa', regularPrice: '1250.0000' });
+    await core.cart.addToCart('e1', { productId: product.id });
+    await core.checkout.processCheckout('e1', { billing: BILLING, paymentMethod: 'cod' });
+    const processing = transport.sent.find((m) => m.to === BILLING.email);
+    expect(processing?.html).toContain('1.250,00 €');
+    await core.close();
+  });
+
   it('fires the merchant new_order only once per order (order_events guard)', async () => {
     const transport = new ConsoleTransport();
     const core = await createCore(transport);
