@@ -1,12 +1,18 @@
 ---
-import { formatMinor } from '@spacendigital/astro';
+import { formatMinor, formatVariation } from '@spacendigital/astro';
 import Base from '../layouts/Base.astro';
 import { getApp } from '../lib/app.js';
 
 export const prerender = false;
 const { api, store } = await getApp();
 interface StoreCart {
-  items: { key: string; name: string; quantity: number; totalMinor: number }[];
+  items: {
+    key: string;
+    name: string;
+    variation: Record<string, string>;
+    quantity: number;
+    totalMinor: number;
+  }[];
   totals: { totalMinor: number };
 }
 const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/store/cart');
@@ -65,7 +71,13 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
       <table>
         <tbody>
           {cart.items.map((item) => (
-            <tr><td>{item.name} × {item.quantity}</td><td>{formatMinor(item.totalMinor)}</td></tr>
+            <tr>
+              <td>
+                {item.name} × {item.quantity}
+                <small style="display: block;">{formatVariation(item.variation)}</small>
+              </td>
+              <td>{formatMinor(item.totalMinor)}</td>
+            </tr>
           ))}
           <tr><td><strong>Total</strong></td><td><strong>{formatMinor(cart.totals.totalMinor)}</strong></td></tr>
         </tbody>

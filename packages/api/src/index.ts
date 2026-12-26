@@ -52,7 +52,7 @@ export interface CreateApiOptions {
  * The routes leave out what only staff may see.
  */
 const PUBLIC_V1_GET = [
-  /^\/products(\/\d+(\/(variations|related))?)?\/?$/,
+  /^\/products(\/\d+(\/(variations|choices|related))?)?\/?$/,
   /^\/products-categories\/?$/,
   /^\/products-tags\/?$/,
   /^\/products-reviews\/?$/,

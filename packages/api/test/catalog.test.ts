@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApi } from '../src/index.js';
-import { createApp } from './helpers.js';
+import { createApp, json } from './helpers.js';
 
 /** What the REST API tells a shopper about the catalog, and what only staff can see. */
 
@@ -56,7 +56,7 @@ describe('catalog for shoppers', () => {
 
   it('answers "not found" for a draft, its variations and its related products', async () => {
     const { app, raw, live, draft } = await shopWithDraft();
-    for (const path of ['', '/variations', '/related']) {
+    for (const path of ['', '/variations', '/choices', '/related']) {
       expect((await raw.request(`/api/v1/products/${draft.id}${path}`)).status, path).toBe(404);
       expect((await raw.request(`/api/v1/products/${live.id}${path}`)).status, path).toBe(200);
       expect((await app.request(`/api/v1/products/${draft.id}${path}`)).status, path).toBe(200);
@@ -132,5 +132,49 @@ describe('catalog for shoppers', () => {
     expect((await raw.request(`/api/v1/products/${draft.id}`, as(token))).status).toBe(404);
     // Otherwise the admin would show half a catalog instead of the login page.
     expect((await raw.request('/api/v1/products', as('ended'))).status).toBe(401);
+  });
+});
+
+describe('variable products over HTTP', () => {
+  it('goes from adding options to an order that says what was chosen', async () => {
+    const { core, app, raw } = await boot();
+    const { id } = await read<{ id: number }>(
+      app.request('/api/v1/products', json({ name: 'Tee', regularPrice: '20.0000' })),
+    );
+    const saved = await app.request(`/api/v1/products/${id}`, {
+      ...json({
+        options: [{ name: 'Size', values: ['S', 'L'] }],
+        variations: [{ attributes: { Size: 'L' }, regularPrice: '24.0000' }],
+      }),
+      method: 'PUT',
+    });
+    expect(await read(saved)).toMatchObject({ type: 'variable', price: '20.0000' });
+
+    const choices = await read<{ variations: { id: number; attributes: object }[] }>(
+      raw.request(`/api/v1/products/${id}/choices`),
+    );
+    expect(choices).toMatchObject({
+      options: [{ name: 'Size', values: ['S', 'L'] }],
+      selected: { Size: 'S' },
+      variations: [{ price: '20.0000' }, { price: '24.0000', available: true }],
+    });
+
+    const add = (body: object) => raw.request('/api/store/cart/items', json(body));
+    const refused = await add({ productId: id });
+    expect(refused.status).toBe(400);
+    expect(await read(refused)).toMatchObject({ message: 'Please choose product options.' });
+
+    const added = await add({ productId: id, variationId: choices.variations[1]?.id });
+    expect(await read(added)).toMatchObject({
+      cart: { items: [{ name: 'Tee', variation: { Size: 'L' }, unitPriceMinor: 240000 }] },
+    });
+
+    const bad = await app.request(`/api/v1/products/${id}`, {
+      ...json({ options: [{ name: 'Size', values: [] }] }),
+      method: 'PUT',
+    });
+    expect(bad.status).toBe(400);
+    expect(await read(bad)).toMatchObject({ code: 'product_invalid_options' });
+    expect(await core.products.getVariations(id)).toHaveLength(2);
   });
 });

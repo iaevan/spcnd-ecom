@@ -65,6 +65,30 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   expect(report.ordersCount).toBeGreaterThan(0);
 });
 
+test('shopper picks a colour and a size, and gets exactly that', async ({ page }) => {
+  await page.goto('/product/orbit-hoodie');
+  const button = page.getByTestId('add-to-cart');
+  const pick = (value: string) => page.getByRole('radio', { name: value, exact: true });
+  // Opens on the first one there is to buy: Rust in S is sold out.
+  await expect(pick('Rust')).toBeChecked();
+  await expect(pick('M')).toBeChecked();
+  await expect(button).toBeEnabled();
+
+  await page.getByText('S', { exact: true }).click();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Sold out');
+
+  await page.getByText('Black', { exact: true }).click();
+  await page.getByText('L', { exact: true }).click();
+  await expect(page.locator('.spcnd-picker .price')).toContainText('$62.00');
+  await button.click();
+  await expect(button).toHaveText(/Added/);
+
+  await page.goto('/cart');
+  await expect(page.getByTestId('cart-table')).toContainText('Colour: Black, Size: L');
+  await expect(page.getByTestId('cart-table')).toContainText('$62.00');
+});
+
 test('admin SPA is served at /spcnd-admin when built', async ({ request }) => {
   const response = await request.get('/spcnd-admin/');
   // 200 with the SPA shell when apps/admin/dist exists.

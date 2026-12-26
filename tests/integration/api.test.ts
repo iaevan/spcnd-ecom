@@ -147,6 +147,71 @@ for (const dialect of dialects) {
       expect((await admin(`/api/v1/products/${product.id}`)).status).toBe(404);
     });
 
+    it('sells one variation of a product with options, and counts its stock', async () => {
+      const { call, admin } = await boot();
+      const created = await admin(
+        '/api/v1/products',
+        post({
+          name: 'Tee',
+          regularPrice: '20.0000',
+          options: [
+            { name: 'Colour', values: ['Black', 'White'] },
+            { name: 'Size', values: ['S', 'L'] },
+          ],
+        }),
+      );
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()) as { id: number };
+      const wanted = { Colour: 'Black', Size: 'L' };
+      const change = await admin(
+        `/api/v1/products/${id}`,
+        put({
+          name: 'Nebula Tee',
+          variations: [
+            {
+              attributes: wanted,
+              regularPrice: '24.0000',
+              sku: 'TEE-B-L',
+              manageStock: 'yes',
+              stockQuantity: 1,
+            },
+          ],
+        }),
+      );
+      expect(await change.json()).toMatchObject({ type: 'variable', price: '20.0000' });
+
+      type Choice = { id: number; attributes: object; price: string; available: boolean };
+      const large = async () => {
+        const response = await call(`/api/v1/products/${id}/choices`);
+        const { variations } = (await response.json()) as { variations: Choice[] };
+        expect(variations).toHaveLength(4);
+        return variations[1] as Choice;
+      };
+      const choice = await large();
+      expect(choice).toMatchObject({ attributes: wanted, price: '24.0000', available: true });
+
+      const add = await call(
+        '/api/store/cart/items',
+        post({ productId: id, variationId: choice.id }),
+      );
+      expect(add.status).toBe(201);
+      const checkout = await call('/api/store/checkout', {
+        ...post({ billing: BILLING, paymentMethod: 'cod' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: add.headers.get('Set-Cookie')?.split(';')[0] ?? '',
+        },
+      });
+      const { orderId } = (await checkout.json()) as { orderId: number };
+      expect(await (await admin(`/api/v1/orders/${orderId}`)).json()).toMatchObject({
+        total: '24.0000',
+        items: [{ name: 'Nebula Tee (Colour: Black, Size: L)', variationId: choice.id }],
+      });
+      expect((await large()).available).toBe(false);
+      const list = (await (await call('/api/v1/products')).json()) as object[];
+      expect(list).toMatchObject([{ price: '20.0000', stockStatus: 'instock' }]);
+    });
+
     it('storefront checkout → admin completes → partial refund', async () => {
       const { app, call, admin } = await boot();
       const product = await app.core.products.create({
