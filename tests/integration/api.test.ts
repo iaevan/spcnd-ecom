@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { type DbConfig, createSpcndApp, mysql, postgres, sqlite } from 'spcnd-ecom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
  * End-to-end REST tests: the whole stack from `createSpcndApp` (migrations,
  * every built-in plugin, auth) through `api.createHandler()`, exactly as a
  * Node server or Worker would call it. SQLite always runs; Postgres and MySQL
- * run when SPCND_TEST_PG_URL / SPCND_TEST_MYSQL_URL point at empty databases.
+ * run when SPCND_TEST_PG_URL / SPCND_TEST_MYSQL_URL point at a server where the
+ * user may create databases: every test makes one of its own and drops it.
  */
 
 const SECRET = 'integration-secret-0123456789';
@@ -21,33 +23,52 @@ const BILLING = {
   phone: '',
 };
 
-const dialects: { name: string; db: () => DbConfig; skip: boolean }[] = [
-  { name: 'sqlite', db: () => sqlite(':memory:'), skip: false },
-  {
-    name: 'postgres',
-    db: () => postgres(process.env.SPCND_TEST_PG_URL ?? ''),
-    skip: !process.env.SPCND_TEST_PG_URL,
-  },
-  {
-    name: 'mysql',
-    db: () => mysql(process.env.SPCND_TEST_MYSQL_URL ?? ''),
-    skip: !process.env.SPCND_TEST_MYSQL_URL,
-  },
+interface Dialect {
+  name: string;
+  open: (url: string) => DbConfig;
+  url: string | undefined;
+}
+
+const dialects: Dialect[] = [
+  { name: 'sqlite', open: sqlite, url: ':memory:' },
+  { name: 'postgres', open: postgres, url: process.env.SPCND_TEST_PG_URL },
+  { name: 'mysql', open: mysql, url: process.env.SPCND_TEST_MYSQL_URL },
 ];
+
+async function freshDatabase({ name, open, url = '' }: Dialect) {
+  if (name === 'sqlite') return { config: open(url), drop: async () => {} };
+  const database = `spcnd_test_${randomUUID().replaceAll('-', '')}`;
+  const server = await open(url).connect();
+  await server.exec(`CREATE DATABASE ${database}`);
+  const own = new URL(url);
+  own.pathname = `/${database}`;
+  return {
+    config: open(own.href),
+    async drop() {
+      await server.exec(`DROP DATABASE ${database}`);
+      await server.close();
+    },
+  };
+}
 
 type App = Awaited<ReturnType<typeof createSpcndApp>>;
 
 for (const dialect of dialects) {
-  describe.skipIf(dialect.skip)(`REST API on ${dialect.name}`, () => {
+  describe.skipIf(!dialect.url)(`REST API on ${dialect.name}`, () => {
     let app: App | undefined;
+    let database: Awaited<ReturnType<typeof freshDatabase>>;
+    beforeEach(async () => {
+      database = await freshDatabase(dialect);
+    });
     afterEach(async () => {
       await app?.close();
       app = undefined;
+      await database.drop();
     });
 
     async function boot() {
       app = await createSpcndApp({
-        db: dialect.db(),
+        db: database.config,
         secret: SECRET,
         auth: { passwordIterations: 1000 },
         email: { send: async () => {} },
@@ -200,6 +221,83 @@ for (const dialect of dialects) {
       const refused = responses.find((r) => r.status === 400);
       expect(((await refused?.json()) as { code: string }).code).toBe('out_of_stock');
       expect((await app.core.products.get(product.id)).stockQuantity).toBe(0);
+    });
+
+    it('takes 30 orders at the same moment', async () => {
+      const { app, call } = await boot();
+      const product = await app.core.products.create({
+        name: 'Poster',
+        regularPrice: '20.0000',
+        manageStock: true,
+        stockQuantity: 100,
+      });
+      await app.core.coupons.create({ code: 'launch', discountType: 'percent', amount: '10' });
+      const shopper = async () => {
+        const add = await call('/api/store/cart/items', post({ productId: product.id }));
+        const cookie = add.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+        const send = (path: string, body: unknown) =>
+          call(path, {
+            ...post(body),
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          });
+        expect((await send('/api/store/cart/coupons', { code: 'launch' })).status).toBe(201);
+        return () => send('/api/store/checkout', { billing: BILLING, paymentMethod: 'cod' });
+      };
+      const checkouts: (() => Promise<Response>)[] = [];
+      for (let i = 0; i < 30; i++) checkouts.push(await shopper());
+
+      const responses = await Promise.all(checkouts.map((checkout) => checkout()));
+      expect(responses.map((r) => r.status)).toEqual(Array(30).fill(200));
+      expect((await app.core.products.get(product.id)).stockQuantity).toBe(70);
+      expect((await app.core.coupons.findByCode('launch'))?.usageCount).toBe(30);
+    }, 20_000);
+
+    it('gives a coupon use back when its order is cancelled', async () => {
+      const { app } = await boot();
+      const { cart, checkout, coupons, orders, products } = app.core;
+      const product = await products.create({ name: 'Poster', regularPrice: '20.0000' });
+      await coupons.create({ code: 'launch', discountType: 'percent', amount: '10' });
+      await cart.addToCart('shopper', { productId: product.id });
+      await cart.applyCoupon('shopper', 'launch');
+      const { orderId } = await checkout.processCheckout('shopper', {
+        billing: BILLING,
+        paymentMethod: 'cod',
+      });
+      expect((await coupons.findByCode('launch'))?.usageCount).toBe(1);
+      await orders.setStatus(orderId, 'cancelled');
+      expect((await coupons.findByCode('launch'))?.usageCount).toBe(0);
+    });
+
+    it('undoes everything done inside a failed transaction, whoever did it', async () => {
+      const { app } = await boot();
+      const db = app.core.db;
+      const failed = db.transaction(async () => {
+        await app.core.products.create({ name: 'Ghost', regularPrice: '1.0000' });
+        await db.queryRaw("UPDATE products SET name = 'Phantom'");
+        throw new Error('undo me');
+      });
+      await expect(failed).rejects.toThrow('undo me');
+      expect(await db.drizzle.select().from(db.schema.products)).toEqual([]);
+    });
+
+    it('seeds products with their pictures', async () => {
+      app = await createSpcndApp({
+        db: database.config,
+        secret: SECRET,
+        email: { send: async () => {} },
+        seed: {
+          products: [
+            {
+              name: 'Mug',
+              slug: 'mug',
+              regularPrice: '9.0000',
+              images: [{ url: 'https://img.example.com/mug.jpg', alt: 'A mug' }],
+            },
+          ],
+        },
+      });
+      const { items } = await app.core.products.list();
+      expect(items[0]?.imageId).toBeGreaterThan(0);
     });
 
     it('v3: WooCommerce shapes over an API key with Basic auth', async () => {

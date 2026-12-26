@@ -21,8 +21,9 @@ export interface SpcndDb {
   readonly drizzle: SpcndDrizzle;
   readonly schema: Schema;
   /**
-   * Run `fn` inside a transaction. Nested calls are flattened into the
-   * outermost transaction.
+   * Run `fn` inside a transaction. Everything `fn` awaits joins it, whether it
+   * uses `tx`, this `SpcndDb` or a service built on it. Nested calls are
+   * flattened into the outermost transaction.
    */
   transaction<T>(fn: (tx: SpcndDb) => Promise<T>): Promise<T>;
   /** Execute a raw multi-statement SQL script (migrations, FTS setup). */

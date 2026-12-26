@@ -404,7 +404,9 @@ export class CouponService {
       .where(and(eq(s.couponUsage.couponId, couponId), eq(s.couponUsage.orderId, orderId)));
     await tx.drizzle
       .update(s.coupons)
-      .set({ usageCount: sql`MAX(0, ${s.coupons.usageCount} - ${rows.length})` })
+      .set({
+        usageCount: sql`CASE WHEN ${s.coupons.usageCount} > ${rows.length} THEN ${s.coupons.usageCount} - ${rows.length} ELSE 0 END`,
+      })
       .where(eq(s.coupons.id, couponId));
   }
 
