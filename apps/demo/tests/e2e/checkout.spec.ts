@@ -148,7 +148,7 @@ test('admin SPA is served at /spcnd-admin when built', async ({ request }) => {
 test('shopper registers, sees the account page and logs out', async ({ page }) => {
   const email = `shopper-${Date.now()}@example.com`;
   await page.goto('/register');
-  await page.locator('input[name="email"]').fill(email);
+  await page.locator('main input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill('shopper-password');
   await page.getByRole('button', { name: 'Register' }).click();
   await page.waitForURL('**/my-account');
