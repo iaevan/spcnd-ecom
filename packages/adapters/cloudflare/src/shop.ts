@@ -13,6 +13,8 @@ export interface ShopConfig extends Omit<SpcndAppConfig, 'db' | 'migrate' | 'aut
   seed?: SeedData;
 }
 
+/** Only a new, empty shop still has this one to do. */
+const FIRST = migrations[0]?.name ?? '';
 /** Requests that hash a password, which keeps the whole shop busy for a moment. */
 const HASHES_PASSWORD = /\/(login|register|reset-password)$/;
 const PASSWORDS_A_MINUTE = 20;
@@ -70,8 +72,8 @@ async function boot(storage: DurableObjectStorage, config: ShopConfig): Promise<
   const auth = { passwords: scryptPasswords, ...config.auth };
   // One transaction: a new version is either fully in place or not at all.
   await db.transaction(async () => {
-    const applied = await migrate(db, { files: migrations });
-    if (seed && applied.length === migrations.length) {
+    const applied = await migrate(db, { files: migrations, plugins: config.plugins });
+    if (seed && applied.includes(FIRST)) {
       await runSeed(db, seed, { hashPassword: (password) => auth.passwords.hash(password) });
     }
   });

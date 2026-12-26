@@ -116,6 +116,14 @@ describe('the shop', () => {
     expect((await send(shop, '/api/v1/auth/login', login)).status).toBe(401);
   });
 
+  it('gives a plugin its tables, once', async () => {
+    const shop = newShop();
+    const query = (sql: string) => inside(shop, ({ core }) => core.db.queryRaw(sql));
+    await query("INSERT INTO acme_notes (note) VALUES ('Happy birthday')");
+    await evictDurableObject(shop);
+    expect(await query('SELECT note FROM acme_notes')).toEqual([{ note: 'Happy birthday' }]);
+  });
+
   it('signs staff in, with a password hash Cloudflare can check', async () => {
     const shop = newShop();
     expect((await send(shop, '/api/v1/orders')).status).toBe(401);

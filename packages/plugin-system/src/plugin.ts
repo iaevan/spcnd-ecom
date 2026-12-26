@@ -30,7 +30,19 @@ export interface SpcndPluginManifest {
   capabilities?: string[];
 }
 
+/** A change to the database: a name like `0001_initial`, never used again, and its SQL. */
+export interface PluginMigration {
+  name: string;
+  sql: string;
+}
+
 export interface SpcndPlugin extends SpcndPluginManifest {
+  /**
+   * Tables of the plugin's own, for each kind of database. Each change runs once,
+   * before `setup()`, in this order. Start table names with the plugin's name, as
+   * all plugins and the shop share one database.
+   */
+  migrations?: Record<'sqlite' | 'postgres' | 'mysql', PluginMigration[]>;
   setup(host: PluginHost): void | Promise<void>;
   onActivate?(host: PluginHost): void | Promise<void>;
   onDeactivate?(host: PluginHost): void | Promise<void>;
