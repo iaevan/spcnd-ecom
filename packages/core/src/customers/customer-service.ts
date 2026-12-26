@@ -1,8 +1,8 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import type { Address, AddressType, PaginatedResult } from '@spacendigital/types';
-import { EMPTY_ADDRESS } from '@spacendigital/types';
-import { and, asc, desc, eq, like, or, sql } from 'drizzle-orm';
+import { EMPTY_ADDRESS, Money, PAID_ORDER_STATUSES } from '@spacendigital/types';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { Customer, CustomerAddress } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import { customerCreated, customerDeleted, customerUpdated } from '../events.js';
@@ -222,18 +222,56 @@ export class CustomerService {
     return this.create({ ...input, role: 'customer' });
   }
 
-  /** Bump denormalized totals when an order's sales are recorded. */
-  async recordOrderTotals(tx: SpcndDb, customerId: number, orderTotal: string): Promise<void> {
+  /** Count an order that the customer placed. */
+  async recordOrder(tx: SpcndDb, customerId: number): Promise<void> {
     const s = tx.schema;
     await tx.drizzle
       .update(s.customers)
       .set({
         isPayingCustomer: true,
         orderCount: sql`${s.customers.orderCount} + 1`,
-        totalSpent: sql`${s.customers.totalSpent} + ${orderTotal}`,
         dateModified: nowIso(),
       })
       .where(eq(s.customers.id, customerId));
+  }
+
+  /**
+   * What the customer has spent: their paid orders, less what was refunded on
+   * them. Added up anew each time, so the total also goes down when it should,
+   * and one that was wrong doesn't stay wrong.
+   */
+  async updateTotalSpent(tx: SpcndDb, customerId: number): Promise<void> {
+    const { customers, orderRefunds, orders } = tx.schema;
+    // Two of their orders paid at once would otherwise miss each other.
+    await this.lock(tx, customerId);
+    const paid = and(
+      eq(orders.customerId, customerId),
+      inArray(orders.status, [...PAID_ORDER_STATUSES]),
+    );
+    const totals = await tx.drizzle.select({ amount: orders.total }).from(orders).where(paid);
+    const refunds = await tx.drizzle
+      .select({ amount: orderRefunds.amount })
+      .from(orderRefunds)
+      .innerJoin(orders, eq(orders.id, orderRefunds.orderId))
+      .where(paid);
+    const sum = (rows: { amount: string }[]) =>
+      rows.reduce((total, { amount }) => total + Money.fromDb(amount).minor, 0);
+    const totalSpent = Money.fromMinor(sum(totals) - sum(refunds)).toDbString();
+    await tx.drizzle
+      .update(customers)
+      .set({ totalSpent, dateModified: nowIso() })
+      .where(eq(customers.id, customerId));
+  }
+
+  /** Writing the customer back unchanged makes others wait here until the transaction ends. */
+  async lock(tx: SpcndDb, customerId: number): Promise<void> {
+    // SQLite runs one transaction at a time already.
+    if (tx.dialect === 'sqlite') return;
+    const { customers } = tx.schema;
+    await tx.drizzle
+      .update(customers)
+      .set({ orderCount: sql`${customers.orderCount}` })
+      .where(eq(customers.id, customerId));
   }
 
   // --- Addresses -----------------------------------------------------------
