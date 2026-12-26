@@ -1,4 +1,5 @@
 import type {
+  GatewayRefund,
   Logger,
   Order,
   OrderService,
@@ -37,6 +38,53 @@ export interface RefundResult {
   ok: boolean;
   message?: string;
   refundId?: string;
+  /** No usable answer came back, so the money may have been sent. */
+  unanswered?: boolean;
+}
+
+/** A request the provider answered with an error, or (status 0) never answered. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** `fetch` that reports a broken connection as a ProviderError. */
+export async function ask(
+  doFetch: typeof fetch,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    return await doFetch(url, init);
+  } catch (error) {
+    throw new ProviderError((error as Error).message, 0);
+  }
+}
+
+/** Whether the provider's answer settles that this refund was not paid. */
+function isRefusal(error: unknown, sent: GatewayRefund): boolean {
+  // Any other error came before the refund was sent, which says nothing about an earlier try.
+  if (!(error instanceof ProviderError)) return !sent.retried;
+  const { status } = error;
+  // 409: the same request is still running.
+  if (status === 0 || status === 409 || status >= 500) return false;
+  // Turned away at the door, so nothing new about an earlier try either.
+  return !(sent.retried && [401, 403, 429].includes(status));
+}
+
+/** What a refund that ended in an error tells the admin. */
+export function failedRefund(provider: string, error: unknown, sent: GatewayRefund): RefundResult {
+  const { message } = error as Error;
+  if (isRefusal(error, sent)) return { ok: false, message };
+  return {
+    ok: false,
+    unanswered: true,
+    message: `${provider} gave no clear answer (${message}), so the money may have been sent. Send the same refund again to find out. It can't be paid twice.`,
+  };
 }
 
 export interface PaymentGateway {
@@ -53,11 +101,16 @@ export interface PaymentGateway {
     deps: GatewayDeps,
     config: GatewayConfig,
   ): Promise<PaymentResult>;
+  /**
+   * Send money back. Pass `sent.key` to the provider as its idempotency key:
+   * when an answer was lost, the same refund comes again with the same key.
+   */
   refund?(
     order: Order,
     amountMinor: number,
     reason: string | undefined,
     deps: GatewayDeps,
+    sent: GatewayRefund,
   ): Promise<RefundResult>;
   /** Storefront follow-up actions (e.g. PayPal `capture`). */
   action?(

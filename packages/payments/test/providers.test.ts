@@ -294,6 +294,62 @@ describe('PayPalGateway (S5)', () => {
     await payments.handleAction?.('paypal', 'capture', order, {});
     expect((await core.orders.get(order.id)).status).toBe('on-hold');
   });
+
+  describe('refunds', () => {
+    /** An order paid by capture CAP-1; `reply` is what PayPal says to a refund. */
+    async function paidWithPayPal(reply: () => { status?: number; json: unknown }) {
+      const { fn, calls } = mockFetch([
+        ['/v1/oauth2/token', () => ({ json: { access_token: 'A21', expires_in: 3600 } })],
+        ['/refund', () => reply()],
+      ]);
+      const core = await coreWith([
+        new PayPalGateway({ clientId: 'id', clientSecret: 's', fetch: fn }),
+      ]);
+      const { id } = await core.orders.create({ currency: 'USD', paymentMethod: 'paypal' });
+      await core.orders.paymentComplete(id, 'CAP-1');
+      const order = await core.orders.get(id);
+      const payments = core.container.resolve(PAYMENT_SERVICE);
+      return {
+        core,
+        order,
+        refund: () => payments.processRefund('paypal', order, 150000),
+        requestIds: () =>
+          calls.filter((c) => c.url.includes('/refund')).map((c) => c.headers['PayPal-Request-Id']),
+      };
+    }
+
+    it('repeats an unanswered refund with the same request id, and only that one', async () => {
+      const replies = [
+        { status: 500, json: { message: 'Internal error' } },
+        { json: { id: 'R-1', status: 'COMPLETED' } },
+        { json: { id: 'R-2', status: 'COMPLETED' } },
+      ];
+      const { core, order, refund, requestIds } = await paidWithPayPal(
+        () => replies.shift() ?? { json: {} },
+      );
+      expect(await refund()).toMatchObject({ ok: false, unanswered: true });
+      const answered = await refund();
+      expect(answered.ok).toBe(true);
+      await core.orders.createRefund(order.id, { amount: '0' }, answered.sent);
+      await refund();
+      const [first, second, third] = requestIds();
+      expect(first).toBeTruthy();
+      expect(second).toBe(first);
+      expect(third).not.toBe(first);
+    });
+
+    it('does not repeat a refund that PayPal no longer remembers', async () => {
+      const { core, refund, requestIds } = await paidWithPayPal(() => ({ status: 500, json: {} }));
+      await refund();
+      const { orderEvents } = core.db.schema;
+      const createdAt = new Date(Date.now() - 46 * 86_400_000).toISOString();
+      await core.db.drizzle.update(orderEvents).set({ createdAt });
+      const result = await refund();
+      expect(result).toMatchObject({ ok: false, unanswered: true });
+      expect(result.message).toContain('Look for it in PayPal');
+      expect(requestIds()).toHaveLength(1);
+    });
+  });
 });
 
 describe('saved payment methods (S5)', () => {

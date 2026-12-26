@@ -153,14 +153,69 @@ describe('api', () => {
   });
 
   describe('v1 refunds through the gateway', () => {
-    /** A paid 40.00 Stripe order; `sent` records what a stand-in Stripe was asked to refund. */
+    /**
+     * Stripe, as far as refunds go. A repeated idempotency key gets the first
+     * answer again and moves no money. `next` says how the next refund goes.
+     */
+    function standInStripe() {
+      const paidOut: { id: string; amount: string; metadata: Record<string, string> }[] = [];
+      const answers = new Map<string, { asked: string; status: number; body: unknown }>();
+      const running = new Set<string>();
+      const stripe = {
+        paidOut,
+        next: 'answer' as
+          | 'answer'
+          | 'lose the reply'
+          | 'refuse'
+          | 'refuse and lose the reply'
+          | 'too many requests',
+        forgetKeys: () => answers.clear(),
+        fetch: (async (_url: string, init: RequestInit = {}) => {
+          if (stripe.next === 'too many requests') {
+            stripe.next = 'answer';
+            return Response.json({ error: { message: 'Slow down' } }, { status: 429 });
+          }
+          if (init.method === 'GET') return Response.json({ data: paidOut });
+          const asked = String(init.body);
+          const params = new URLSearchParams(asked);
+          const key = new Headers(init.headers).get('Idempotency-Key') ?? '';
+          if (running.has(key)) return Response.json({ error: {} }, { status: 409 });
+          if (answers.has(key) && answers.get(key)?.asked !== asked) {
+            const error = { message: 'Same key, different parameters' };
+            return Response.json({ error }, { status: 400 });
+          }
+          if (!answers.has(key)) {
+            running.add(key);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running.delete(key);
+            const id = `re_${paidOut.length + 1}`;
+            const refused = stripe.next.startsWith('refuse');
+            answers.set(
+              key,
+              refused
+                ? { asked, status: 400, body: { error: { message: 'Insufficient funds' } } }
+                : { asked, status: 200, body: { id, status: 'succeeded' } },
+            );
+            if (!refused) {
+              const refundKey = params.get('metadata[refund_key]') ?? '';
+              const metadata = { refund_key: refundKey };
+              paidOut.push({ id, amount: params.get('amount') ?? '', metadata });
+            }
+          }
+          const how = stripe.next;
+          stripe.next = 'answer';
+          if (how.endsWith('lose the reply')) throw new TypeError('socket hang up');
+          const answer = answers.get(key);
+          return Response.json(answer?.body, { status: answer?.status });
+        }) as unknown as typeof fetch,
+      };
+      return stripe;
+    }
+
+    /** A 40.00 order paid with the stand-in Stripe. */
     async function paidWithStripe() {
-      const sent: URLSearchParams[] = [];
-      const fakeStripe = (async (_url: string, init: RequestInit = {}) => {
-        sent.push(new URLSearchParams(String(init.body)));
-        return Response.json({ id: `re_${sent.length}`, status: 'succeeded' });
-      }) as unknown as typeof fetch;
-      const gateway = new StripeGateway({ secretKey: 'sk_test_x', fetch: fakeStripe });
+      const stripe = standInStripe();
+      const gateway = new StripeGateway({ secretKey: 'sk_test_x', fetch: stripe.fetch });
       const { core, app } = await createApp([createPaymentsPlugin({ gateways: [gateway] })]);
       const product = await core.products.create({ name: 'R', regularPrice: '40.0000' });
       const { id } = await core.orders.create({ billing: BILLING, paymentMethod: 'stripe' });
@@ -168,37 +223,133 @@ describe('api', () => {
       await core.orders.calculateTotals(id);
       await core.orders.paymentComplete(id, 'pi_paid');
       const refund = (body: unknown) => app.request(`/api/v1/orders/${id}/refunds`, json(body));
-      return { core, app, id, sent, refund };
+      const amounts = async () => (await core.orders.getRefunds(id)).map((r) => r.amount);
+      return { core, app, id, stripe, refund, amounts };
     }
 
     it('sends the money back once and marks the refund as paid', async () => {
-      const { core, id, sent, refund } = await paidWithStripe();
+      const { core, stripe, refund, amounts } = await paidWithStripe();
       const response = await refund({ amount: '15', reason: 'damaged', apiRefund: true });
       expect(response.status).toBe(201);
       expect(await response.json()).toMatchObject({ amount: '15.0000', refundedPayment: true });
-      expect(sent).toHaveLength(1);
-      expect(sent[0]?.get('payment_intent')).toBe('pi_paid');
-      expect(sent[0]?.get('amount')).toBe('1500');
-      expect(await core.orders.getRefunds(id)).toHaveLength(1);
+      expect(stripe.paidOut).toMatchObject([{ amount: '1500' }]);
+      expect(await amounts()).toEqual(['15.0000']);
+      await core.close();
+    });
+
+    it("pays once when Stripe's reply was lost and the refund is sent again", async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'lose the reply';
+      const unanswered = await refund({ amount: '15', apiRefund: true });
+      expect(unanswered.status).toBe(502);
+      expect(((await unanswered.json()) as { code: string }).code).toBe('refund_unanswered');
+      expect(await amounts()).toEqual([]);
+
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toHaveLength(1);
+      expect(await amounts()).toEqual(['15.0000']);
+      await core.close();
+    });
+
+    it('finds a refund Stripe made even after it has forgotten the key', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'lose the reply';
+      await refund({ amount: '15', apiRefund: true });
+      stripe.forgetKeys();
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toHaveLength(1);
+      expect(await amounts()).toEqual(['15.0000']);
+      await core.close();
+    });
+
+    it('keeps an unanswered refund open while Stripe turns requests away', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'lose the reply';
+      await refund({ amount: '15', apiRefund: true });
+      stripe.next = 'too many requests';
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(502);
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toHaveLength(1);
+      expect(await amounts()).toEqual(['15.0000']);
+      await core.close();
+    });
+
+    it('learns that a refund was refused when that reply was lost', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'refuse and lose the reply';
+      await refund({ amount: '15', reason: 'damaged', apiRefund: true });
+      // The admin leaves the reason out this time; Stripe has to be asked the same thing.
+      const refused = await refund({ amount: '15', apiRefund: true });
+      expect(((await refused.json()) as { message: string }).message).toBe('Insufficient funds');
+      expect((await refund({ amount: '10', apiRefund: true })).status).toBe(201);
+      expect(await amounts()).toEqual(['10.0000']);
+      await core.close();
+    });
+
+    it('sends no other amount until the unanswered one is settled', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'lose the reply';
+      await refund({ amount: '15', apiRefund: true });
+      const other = await refund({ amount: '10', apiRefund: true });
+      expect(other.status).toBe(409);
+      expect(((await other.json()) as { message: string }).message).toContain('15.00');
+      expect(stripe.paidOut).toHaveLength(1);
+
+      // The admin saw in Stripe that it was paid, and records it by hand.
+      expect((await refund({ amount: '15' })).status).toBe(201);
+      expect((await refund({ amount: '10', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toHaveLength(2);
+      expect((await amounts()).sort()).toEqual(['10.0000', '15.0000']);
+      await core.close();
+    });
+
+    it('pays and records one refund when it is sent twice at the same moment', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      const body = { amount: '15', apiRefund: true };
+      const statuses = (await Promise.all([refund(body), refund(body)])).map((r) => r.status);
+      expect(statuses).toContain(201);
+      expect(stripe.paidOut).toHaveLength(1);
+      expect(await amounts()).toEqual(['15.0000']);
+      await core.close();
+    });
+
+    it('can refund the same amount twice on purpose', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(201);
+      expect((await refund({ amount: '15', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toHaveLength(2);
+      expect(await amounts()).toEqual(['15.0000', '15.0000']);
+      await core.close();
+    });
+
+    it('starts afresh after Stripe refused', async () => {
+      const { core, stripe, refund, amounts } = await paidWithStripe();
+      stripe.next = 'refuse';
+      const refused = await refund({ amount: '15', apiRefund: true });
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { message: string }).message).toBe('Insufficient funds');
+      expect((await refund({ amount: '10', apiRefund: true })).status).toBe(201);
+      expect(stripe.paidOut).toMatchObject([{ amount: '1000' }]);
+      expect(await amounts()).toEqual(['10.0000']);
       await core.close();
     });
 
     it('refuses more than is left before any money moves', async () => {
-      const { core, id, sent, refund } = await paidWithStripe();
+      const { core, stripe, refund, amounts } = await paidWithStripe();
       expect((await refund({ amount: '30', apiRefund: true })).status).toBe(201);
       const tooMuch = await refund({ amount: '20', apiRefund: true });
       expect(tooMuch.status).toBe(400);
       expect(((await tooMuch.json()) as { code: string }).code).toBe('invalid_refund_amount');
-      expect(sent).toHaveLength(1);
-      expect(await core.orders.getRefunds(id)).toHaveLength(1);
+      expect(stripe.paidOut).toHaveLength(1);
+      expect(await amounts()).toEqual(['30.0000']);
       await core.close();
     });
 
     it('records a refund without moving money when apiRefund is left out', async () => {
-      const { core, sent, refund } = await paidWithStripe();
+      const { core, stripe, refund } = await paidWithStripe();
       const response = await refund({ amount: '15' });
       expect(await response.json()).toMatchObject({ refundedPayment: false });
-      expect(sent).toHaveLength(0);
+      expect(stripe.paidOut).toHaveLength(0);
       await core.close();
     });
 

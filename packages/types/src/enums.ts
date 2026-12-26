@@ -78,6 +78,8 @@ export const ORDER_EVENT_TYPES = [
   'new_order_email_sent',
   'recorded_sales',
   'recorded_coupon_usage_counts',
+  /** Not one of WC's: a refund sent to the gateway and not settled yet. */
+  'gateway_refund_open',
 ] as const;
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number];
 

@@ -1,13 +1,19 @@
-import type { Order, PaymentContext, PaymentResult } from '@spacendigital/core';
+import type { GatewayRefund, Order, PaymentContext, PaymentResult } from '@spacendigital/core';
 import { Money } from '@spacendigital/types';
 import {
   type GatewayDeps,
   type PaymentGateway,
+  ProviderError,
   type RefundResult,
+  ask,
+  failedRefund,
   getOrderMeta,
   minorToDecimalString,
   setOrderMeta,
 } from '../gateway.js';
+
+/** How long a refund can be repeated with the same PayPal-Request-Id. */
+const PAYPAL_REMEMBERS_MS = 45 * 86_400_000;
 
 /** PayPal's zero-decimal currencies. */
 const PAYPAL_ZERO_DECIMAL = ['HUF', 'JPY', 'TWD'];
@@ -100,17 +106,21 @@ export class PayPalGateway implements PaymentGateway {
 
   private async call<T>(path: string, body?: unknown, requestId?: string): Promise<T> {
     const doFetch = this.options.fetch ?? fetch;
-    const res = await doFetch(`${this.base}${path}`, {
+    const token = await this.accessToken();
+    const res = await ask(doFetch, `${this.base}${path}`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${await this.accessToken()}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         ...(requestId ? { 'PayPal-Request-Id': requestId } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const json = (await res.json().catch(() => ({}))) as T & { message?: string };
-    if (!res.ok) throw new Error(json.message ?? `PayPal request failed (${res.status})`);
+    if (!res.ok) {
+      const message = json.message ?? `PayPal request failed (${res.status})`;
+      throw new ProviderError(message, res.status);
+    }
     return json;
   }
 
@@ -220,9 +230,18 @@ export class PayPalGateway implements PaymentGateway {
     amountMinor: number,
     reason: string | undefined,
     deps: GatewayDeps,
+    sent: GatewayRefund,
   ): Promise<RefundResult> {
     const captureId = order.transactionId || (await getOrderMeta(deps.db, order.id, META_CAPTURE));
     if (!captureId) return { ok: false, message: 'No PayPal capture found for this order.' };
+    if (Date.now() - Date.parse(sent.startedAt) > PAYPAL_REMEMBERS_MS) {
+      return {
+        ok: false,
+        unanswered: true,
+        message:
+          'PayPal no longer remembers this refund, which it never answered. Look for it in PayPal: if the customer was not paid, refund them there. Then record it here.',
+      };
+    }
     try {
       const refund = await this.call<{ id: string; status: string }>(
         `/v2/payments/captures/${encodeURIComponent(captureId)}/refund`,
@@ -233,11 +252,12 @@ export class PayPalGateway implements PaymentGateway {
           },
           note_to_payer: reason?.slice(0, 255),
         },
-        `spcnd-refund-${order.id}-${amountMinor}-${Date.now()}`,
+        `spcnd-refund-${sent.key}`,
       );
-      return { ok: refund.status !== 'FAILED', refundId: refund.id };
+      const ok = refund.status !== 'FAILED' && refund.status !== 'CANCELLED';
+      return { ok, refundId: refund.id };
     } catch (err) {
-      return { ok: false, message: (err as Error).message };
+      return failedRefund('PayPal', err, sent);
     }
   }
 

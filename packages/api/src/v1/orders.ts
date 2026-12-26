@@ -115,6 +115,9 @@ export function orderRoutes() {
         amountMinor,
         input.reason,
       );
+      if (result.unanswered) {
+        throw new SpcndError(result.message ?? 'No answer.', 'refund_unanswered', 502);
+      }
       if (!result.ok) {
         throw new SpcndError(
           result.message ?? 'The gateway refused the refund.',
@@ -122,7 +125,8 @@ export function orderRoutes() {
           400,
         );
       }
-      input.refundedPayment = true;
+      const refund = { ...input, refundedPayment: true };
+      return c.json(await core.orders.createRefund(id, refund, result.sent), 201);
     }
     return c.json(await core.orders.createRefund(id, input), 201);
   });
