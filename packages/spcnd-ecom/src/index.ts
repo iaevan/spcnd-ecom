@@ -12,11 +12,14 @@ export { sqlite, postgres, mysql, migrate, rollback, runSeed } from '@spacendigi
 export type { DbConfig, DbDialect, SeedData, SpcndDb } from '@spacendigital/db';
 export { defineSpcndPlugin, type SpcndPlugin } from '@spacendigital/plugin-system';
 export {
+  addRoutes,
   createApi,
   createRestV1,
   createRestV3,
+  createRouter,
   createWebhookRouter,
   requireStaff,
+  shopperOf,
   type CreateApiOptions,
 } from '@spacendigital/api';
 export {

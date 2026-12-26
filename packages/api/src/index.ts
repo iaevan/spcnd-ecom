@@ -10,6 +10,7 @@ import { INBOUND_WEBHOOKS, type SpcndCore } from '@spacendigital/core';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { LoginThrottle, apiKeyRoutes, authRoutes, requireStaff } from './auth.js';
+import { mountPluginRoutes } from './plugin-routes.js';
 import { type ApiEnv, createRouter, devTrustAllAuth, errorHandler } from './shared.js';
 import { type StorefrontOptions, storefrontRoutes } from './storefront.js';
 import { catalogRoutes } from './v1/catalog.js';
@@ -19,7 +20,9 @@ import { createRestV3, ctxFor } from './v3.js';
 
 export { createRestV3 } from './v3.js';
 export { storefrontRoutes, type StorefrontOptions } from './storefront.js';
-export { devTrustAllAuth, errorHandler } from './shared.js';
+export { addRoutes, shopperOf, type PluginRoutes } from './plugin-routes.js';
+export { createRouter, devTrustAllAuth, errorHandler } from './shared.js';
+export type { ApiEnv, Shopper } from './shared.js';
 export {
   LoginThrottle,
   apiKeyRoutes,
@@ -158,5 +161,6 @@ export function createApi(core: SpcndCore, options: CreateApiOptions = {}): Hono
   app.route('/api/store', storefrontRoutes(storefrontOptions));
   app.route('/api/webhooks', createWebhookRouter());
   app.get('/api/health', (c) => c.json({ ok: true }));
+  mountPluginRoutes(core, app);
   return app;
 }
