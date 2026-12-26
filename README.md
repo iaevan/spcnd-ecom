@@ -89,7 +89,7 @@ After pulling new changes, run `pnpm install` and then `pnpm build` (or just sta
 its `dev` script builds the workspace packages first).
 
 Postgres and MySQL integration runs need `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL`
-pointing at empty databases.
+pointing at a server where the user may create databases. Each test makes its own and drops it.
 
 Docs: `docs/AGENTS.md` is the spec, `docs/DECISIONS.md` records where the build departs from
 it, and `docs/RESUME.md` holds the build state. The `docs/woocommerce-*.md` reports are the
