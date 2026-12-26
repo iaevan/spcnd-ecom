@@ -14,6 +14,7 @@ import {
   randomString,
   sqlite,
 } from 'spcnd-ecom';
+import { localMedia } from 'spcnd-ecom/node';
 import seed from '../../seed.json';
 
 /**
@@ -115,6 +116,7 @@ async function boot(): Promise<DemoApp> {
     seed: demoSeed(adminPassword),
     secret: process.env.SPCND_SECRET ?? 'spcnd-demo-dev-secret-change-me',
     siteUrl: storeUrl,
+    mediaAdapter: localMedia(process.env.SPCND_MEDIA_DIR ?? resolve(dataDir, 'media')),
     payments: { gateways },
     api: { secureCookies: storeUrl.startsWith('https://') },
   });

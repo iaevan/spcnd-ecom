@@ -3,7 +3,7 @@
  * browse). Framework-free; the hooks in hooks.ts wrap it for React.
  */
 
-import type { ProductChoices } from '@spacendigital/types';
+import type { ProductChoices, ProductOption } from '@spacendigital/types';
 
 export {
   type ProductChoices,
@@ -48,6 +48,29 @@ export interface StoreProduct {
   description: string;
   stockStatus: string;
   type: string;
+  /** The cover. `client.pictureUrl` gives its whole address. */
+  image: StorePicture | null;
+  categories: { id: number; name: string; slug: string }[];
+}
+
+export interface StorePicture {
+  id: number;
+  url: string;
+  alt: string | null;
+  width: number | null;
+  height: number | null;
+}
+
+/** One product with everything that belongs on its page. */
+export interface StoreProductDetails extends StoreProduct {
+  images: StorePicture[];
+  options: ProductOption[];
+  tags: { id: number; name: string; slug: string }[];
+  upsellIds: number[];
+  crosssellIds: number[];
+  groupedIds: number[];
+  seoTitle: string;
+  seoDescription: string;
 }
 
 export interface CheckoutPayload {
@@ -107,10 +130,13 @@ export function createClient(options: SpcndClientOptions = {}) {
   }
 
   return {
+    /** The whole address of a picture; the shop gives its own ones without the host. */
+    pictureUrl: ({ url }: Pick<StorePicture, 'url'>) =>
+      url.startsWith('/') ? `${base}${url}` : url,
     products: {
       list: (query: Record<string, string> = {}) =>
         request<StoreProduct[]>(`/api/v1/products?${new URLSearchParams(query)}`),
-      get: (id: number) => request<StoreProduct>(`/api/v1/products/${id}`),
+      get: (id: number) => request<StoreProductDetails>(`/api/v1/products/${id}`),
       choices: (id: number) => request<ProductChoices>(`/api/v1/products/${id}/choices`),
     },
     cart: {
