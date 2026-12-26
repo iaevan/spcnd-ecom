@@ -1,4 +1,4 @@
-import { StripeGateway } from 'spcnd-ecom';
+import { StripeGateway, defineSpcndPlugin } from 'spcnd-ecom';
 import { type ShopBindings, SpcndShop, shopWorker } from '../src/index.js';
 
 /** Stands in for the internet: Stripe takes every charge, anything else answers 200. */
@@ -23,12 +23,24 @@ export const internet = {
 export const WEBHOOK_SECRET = 'whsec_test';
 const quiet = () => {};
 
+const notes = defineSpcndPlugin({
+  id: 'acme/notes',
+  version: '1.0.0',
+  migrations: {
+    sqlite: [{ name: '0001_initial', sql: 'CREATE TABLE acme_notes (note TEXT NOT NULL)' }],
+    postgres: [],
+    mysql: [],
+  },
+  setup() {},
+});
+
 export class Shop extends SpcndShop<ShopBindings> {
   declare app: SpcndShop['app'];
 
   configure() {
     return {
       secret: 'cloudflare-test-secret',
+      plugins: [notes],
       seed: {
         settings: { boolean: { calc_taxes: false } },
         users: [{ email: 'owner@example.com', password: 'owner-password', role: 'admin' }],

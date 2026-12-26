@@ -83,17 +83,16 @@ function warnIfNoSecret(config: SpcndAppConfig): void {
   }
 }
 
+/** Plugins found in node_modules, when the shop opted in to looking there. */
+async function discovered({ autoDiscoverPlugins }: SpcndAppConfig): Promise<SpcndPlugin[]> {
+  if (!autoDiscoverPlugins) return [];
+  const root = typeof autoDiscoverPlugins === 'object' ? autoDiscoverPlugins.root : undefined;
+  const { discoverPlugins } = await import('@spacendigital/plugin-system/discover');
+  return (await discoverPlugins(root)).map(({ plugin }) => plugin);
+}
+
 export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> {
   warnIfNoSecret(config);
-  const db = 'connect' in config.db ? await config.db.connect() : config.db;
-  if (config.migrate !== false) {
-    const dir = typeof config.migrate === 'object' ? config.migrate.dir : undefined;
-    await migrate(db, dir ? { dir } : undefined);
-  }
-  if (config.seed) {
-    const passwords = config.auth?.passwords ?? pbkdf2(config.auth?.passwordIterations);
-    await runSeed(db, config.seed, { hashPassword: (pw) => passwords.hash(pw) });
-  }
 
   const builtins = config.builtinPlugins ?? [
     provideTransport(config.email, config.marketingEmail),
@@ -106,20 +105,21 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
     createAuthPlugin(config.auth),
   ];
 
-  let discoverPlugins: SpcndCoreConfig['discoverPlugins'];
-  if (config.autoDiscoverPlugins) {
-    const root =
-      typeof config.autoDiscoverPlugins === 'object' ? config.autoDiscoverPlugins.root : undefined;
-    discoverPlugins = async () => {
-      const { discoverPlugins: discover } = await import('@spacendigital/plugin-system/discover');
-      return (await discover(root)).map((d) => d.plugin);
-    };
+  const db = 'connect' in config.db ? await config.db.connect() : config.db;
+  const plugins = [...builtins, ...(config.plugins ?? []), ...(await discovered(config))];
+  if (config.migrate !== false) {
+    const dir = typeof config.migrate === 'object' ? config.migrate.dir : undefined;
+    await migrate(db, { dir, plugins });
+  }
+  if (config.seed) {
+    const passwords = config.auth?.passwords ?? pbkdf2(config.auth?.passwordIterations);
+    await runSeed(db, config.seed, { hashPassword: (pw) => passwords.hash(pw) });
   }
 
   const {
     secret,
     email: _email,
-    plugins,
+    plugins: _plugins,
     seed: _seed,
     payments: _p,
     auth: _a,
@@ -134,8 +134,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
   const core = await createSpcndCore({
     ...coreConfig,
     db,
-    plugins: [...builtins, ...(plugins ?? [])],
-    discoverPlugins,
+    plugins,
     capabilities: coreConfig.capabilities ?? (typeof process !== 'undefined' ? ['node:fs'] : []),
   });
   const auth = core.container.resolve(AUTH_SERVICE);
