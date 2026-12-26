@@ -51,7 +51,8 @@ export class MediaService {
     const dot = input.fileName.lastIndexOf('.');
     const base = dot > 0 ? input.fileName.slice(0, dot) : input.fileName;
     const ext = dot > 0 ? input.fileName.slice(dot).toLowerCase() : '';
-    const key = `${slugify(base)}-${randomString(8)}${ext}`;
+    // Plain letters only: not every file store takes the others.
+    const key = `${slugify(base).replace(/[^a-z0-9-]/g, '')}-${randomString(8)}${ext}`;
     const { url } = await adapter.put(key, input.data, input.contentType);
     const s = db.schema;
     await db.drizzle.insert(s.media).values({

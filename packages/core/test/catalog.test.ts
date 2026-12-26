@@ -124,6 +124,23 @@ describe('ProductService', () => {
     await core.close();
   });
 
+  it('suggests only related products that the owner shows in the catalog', async () => {
+    const core = await createTestCore();
+    const catId = await seedCategory(core, 'Hats', 'hats');
+    const seed = (name: string, patch: Parameters<typeof seedProduct>[1] = {}) =>
+      seedProduct(core, { name, categoryIds: [catId], ...patch });
+    const hat = await seed('Hat');
+    const cap = await seed('Cap', { catalogVisibility: 'catalog' });
+    const beret = await seed('Beret', { stockStatus: 'outofstock' });
+    await seed('Only by search', { catalogVisibility: 'search' });
+    await seed('For friends', { catalogVisibility: 'hidden' });
+
+    expect((await core.products.getRelatedIds(hat.id)).sort()).toEqual([cap.id, beret.id]);
+    await core.settings.set('hide_out_of_stock_items', true);
+    expect(await core.products.getRelatedIds(hat.id)).toEqual([cap.id]);
+    await core.close();
+  });
+
   it('looks up by sku across products and variations', async () => {
     const core = await createTestCore();
     const parent = await seedProduct(core, { name: 'V', type: 'variable', regularPrice: null });
