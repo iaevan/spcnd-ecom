@@ -12,13 +12,13 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@astrojs/node": "^9.0.0",
+    "@astrojs/node": "^11.2.2",
     "@spacendigital/api": "workspace:*",
     "@spacendigital/astro": "workspace:*",
     "@spacendigital/db": "workspace:*",
-    "astro": "^5.1.0",
+    "astro": "^7.5.3",
     "better-sqlite3": "^13.2.0",
-    "hono": "^4.6.14",
+    "hono": "^4.13.28",
     "spcnd-ecom": "workspace:*"
   },
   "devDependencies": {

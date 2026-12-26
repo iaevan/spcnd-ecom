@@ -11,7 +11,7 @@ export const DEFAULT_PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const HASH_BITS = 256;
 
-function fromBase64Url(value: string): Uint8Array {
+function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
   const bin = atob(padded);
@@ -20,7 +20,11 @@ function fromBase64Url(value: string): Uint8Array {
   return out;
 }
 
-async function derive(password: string, salt: Uint8Array, iterations: number): Promise<string> {
+async function derive(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password.normalize('NFKC')),
@@ -46,7 +50,9 @@ export async function hashPassword(
   return `pbkdf2$${iterations}$${base64Url(salt)}$${hash}`;
 }
 
-function parse(stored: string): { iterations: number; salt: Uint8Array; hash: string } | null {
+function parse(
+  stored: string,
+): { iterations: number; salt: Uint8Array<ArrayBuffer>; hash: string } | null {
   const parts = stored.split('$');
   if (parts.length !== 4 || parts[0] !== 'pbkdf2') return null;
   const iterations = Number(parts[1]);

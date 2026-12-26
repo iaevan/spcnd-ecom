@@ -46,11 +46,11 @@
     "@spacendigital/shipping": "workspace:*",
     "@spacendigital/tax": "workspace:*",
     "@spacendigital/types": "workspace:*",
-    "hono": "^4.6.14"
+    "hono": "^4.13.28"
   },
   "devDependencies": {
     "@spacendigital/admin": "workspace:*",
     "typescript": "^5.8.3",
-    "vitest": "^3.1.4"
+    "vitest": "^4.1.12"
   }
 }

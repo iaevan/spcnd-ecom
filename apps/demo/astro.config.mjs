@@ -4,6 +4,8 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   output: 'server',
   adapter: node({ mode: 'standalone' }),
+  // Astro 7 drops spaces between inline elements by default ("Status: processing").
+  compressHTML: true,
   server: { port: 4321 },
   vite: {
     ssr: {

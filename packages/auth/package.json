@@ -23,10 +23,10 @@
     "@spacendigital/plugin-system": "workspace:*",
     "@spacendigital/db": "workspace:*",
     "@spacendigital/types": "workspace:*",
-    "drizzle-orm": "^0.44.2"
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "typescript": "^5.8.3",
-    "vitest": "^3.1.4"
+    "vitest": "^4.1.12"
   }
 }
