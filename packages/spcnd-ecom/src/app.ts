@@ -146,7 +146,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
       app: app as unknown as Hono,
       createHandler: () => (request: Request) => Promise.resolve(app.fetch(request)),
     },
-    runJobs: () => core.jobs.runDue(0),
+    runJobs: () => core.jobs.runDue(),
     close: () => core.close(),
   };
 }
