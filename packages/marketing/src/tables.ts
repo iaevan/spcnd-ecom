@@ -7,6 +7,17 @@ export type Status = 'waiting' | 'subscribed' | 'left';
 /** Someone asked to join, said yes, or left. */
 export type Action = 'asked' | 'agreed' | 'left';
 
+/** What the shop shows. A form stands in the page, where the shop's theme has a place for it. */
+export type Kind = 'form';
+
+/** The owner's own texts. What isn't there comes from the settings. */
+export interface DisplayWords {
+  title?: string;
+  text?: string;
+  button?: string;
+  promise?: string;
+}
+
 /** What a display gives to new subscribers. Amounts are like `'10.0000'`. */
 export interface Offer {
   type: 'percent' | 'fixed_cart';
@@ -71,6 +82,14 @@ export const tables = describeTables((t) => ({
     id: t.id(),
     /** For the owner. Shoppers don't see it. */
     name: t.text('name', 50).notNull(),
+    kind: t.text('kind', 20).notNull().$type<Kind>(),
+    /** Where in the shop's pages, like `footer`. */
+    place: t.text('place', 50).notNull(),
+    /** Off until the owner switches it on. */
+    live: t.bool('live').notNull(),
+    startsAt: t.ts('starts_at'),
+    endsAt: t.ts('ends_at'),
+    words: t.json('words').$type<DisplayWords>(),
     offer: t.json('offer').$type<Offer>(),
     createdAt: t.ts('created_at').notNull(),
     changedAt: t.ts('changed_at').notNull(),
@@ -159,6 +178,20 @@ CREATE INDEX marketing_codes_display_idx ON marketing_codes (display_id);
 --> statement-breakpoint
 ALTER TABLE marketing_consents ADD display_id integer;`,
     },
+    {
+      name: '0003_forms',
+      sql: `ALTER TABLE marketing_displays ADD kind text NOT NULL DEFAULT 'form';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD place text NOT NULL DEFAULT '';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD live integer NOT NULL DEFAULT 0;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD starts_at text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD ends_at text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD words text;`,
+    },
   ],
   postgres: [
     {
@@ -219,6 +252,20 @@ CREATE INDEX marketing_codes_display_idx ON marketing_codes (display_id);
 --> statement-breakpoint
 ALTER TABLE marketing_consents ADD display_id bigint;`,
     },
+    {
+      name: '0003_forms',
+      sql: `ALTER TABLE marketing_displays ADD kind text NOT NULL DEFAULT 'form';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD place text NOT NULL DEFAULT '';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD live boolean NOT NULL DEFAULT false;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD starts_at timestamp with time zone;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD ends_at timestamp with time zone;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD words jsonb;`,
+    },
   ],
   mysql: [
     {
@@ -272,6 +319,20 @@ CREATE TABLE marketing_codes (
 );
 --> statement-breakpoint
 ALTER TABLE marketing_consents ADD display_id bigint;`,
+    },
+    {
+      name: '0003_forms',
+      sql: `ALTER TABLE marketing_displays ADD kind varchar(20) NOT NULL DEFAULT 'form';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD place varchar(50) NOT NULL DEFAULT '';
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD live boolean NOT NULL DEFAULT false;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD starts_at datetime(3);
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD ends_at datetime(3);
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD words json;`,
     },
   ],
 };

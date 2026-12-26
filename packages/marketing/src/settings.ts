@@ -9,6 +9,11 @@ export const DEFAULT_WORDS = {
   language: 'en',
   /** Stands beside the address in the form, and is kept as what they agreed to. */
   promise: 'Offers and news from {shop}, about twice a month. You can leave at any time.',
+  formTitle: 'Get our news first',
+  formText: '',
+  emailLabel: 'Email address',
+  formButton: 'Sign me up',
+  noConnection: "That didn't work. Check your connection and try again.",
   almostDone: "Almost done. Press the button in the email we've just sent you.",
   onTheList: "You're on the list.",
   wrongAddress: "That doesn't look like an email address.",

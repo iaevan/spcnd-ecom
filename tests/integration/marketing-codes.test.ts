@@ -24,6 +24,7 @@ for (const db of databases) {
       shop = await openMarketingShop(db);
       const made = await shop.staff('POST', '/marketing/displays', {
         name: 'Welcome',
+        live: true,
         offer: OFFER,
       });
       expect(made.status).toBe(201);
@@ -118,7 +119,11 @@ for (const db of databases) {
       const { id } = await shop.person('ada@example.com');
       await shop.staff('POST', `/marketing/people/${id}/leave`);
       later(DAY);
-      const other = await shop.staff('POST', '/marketing/displays', { name: 'Bar', offer: OFFER });
+      const other = await shop.staff('POST', '/marketing/displays', {
+        name: 'Bar',
+        live: true,
+        offer: OFFER,
+      });
       const page = await shop.join('ada@example.com', { display: other.body.id });
       expect(codeIn(page)).toBe(first);
       const buyer = await shopper();
@@ -231,6 +236,22 @@ for (const db of databases) {
     it('are not handed out while the shop takes no codes', async () => {
       await shop.core.settings.set('enable_coupons', false);
       expect(await shop.join('ada@example.com', { display })).not.toMatch(CODE);
+    });
+
+    it('belong to a display that comes back the way it was saved', async () => {
+      const display = {
+        name: 'Sale',
+        kind: 'form',
+        place: 'article',
+        live: true,
+        startsAt: '2026-12-26T00:00:00.000Z',
+        endsAt: '2027-01-01T00:00:00.000Z',
+        words: { title: '10 % für Zoë 🎁', text: '' },
+      };
+      const { body } = await shop.staff('POST', '/marketing/displays', display);
+      expect(body).toMatchObject({ ...display, offer: null });
+      const changed = await shop.staff('PUT', `/marketing/displays/${body.id}`, { live: false });
+      expect(changed.body).toMatchObject({ ...display, live: false });
     });
 
     it('refuses an offer that makes no sense', async () => {

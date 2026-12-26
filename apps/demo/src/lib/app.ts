@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { storefront } from '@spacendigital/astro';
+import { DISPLAYS, MarketingPlugin } from '@spacendigital/marketing';
 import type { Hono } from 'hono';
 import {
   type PaymentGateway,
@@ -118,9 +119,18 @@ async function boot(): Promise<DemoApp> {
     siteUrl: storeUrl,
     mediaAdapter: localMedia(process.env.SPCND_MEDIA_DIR ?? resolve(dataDir, 'media')),
     payments: { gateways },
+    plugins: [MarketingPlugin],
     api: { secureCookies: storeUrl.startsWith('https://') },
   });
-  if (firstBoot) await giveHoodieOptions(app);
+  if (firstBoot) {
+    await giveHoodieOptions(app);
+    await app.core.container.resolve(DISPLAYS).create({
+      name: 'Footer',
+      live: true,
+      words: { title: '10% off your first order' },
+      offer: { type: 'percent', amount: '10', prefix: 'WELCOME', daysValid: 30 },
+    });
+  }
   const repaired = await repairPlaceholderPasswords(app, adminPassword);
   if (!fromEnv && (firstBoot || repaired)) {
     console.log(

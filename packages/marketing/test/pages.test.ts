@@ -1,58 +1,26 @@
-import { AUTH_SERVICE, type EmailMessage, createSpcndApp, sqlite } from 'spcnd-ecom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { textOn } from '../src/html.js';
-import { MAILING_LIST, MarketingPlugin } from '../src/index.js';
-
-const SIGN_UPS = '/api/store/marketing/signups';
+import { MAILING_LIST } from '../src/index.js';
+import { openShop } from './shop.js';
 
 describe('what people see', () => {
-  let app: Awaited<ReturnType<typeof createSpcndApp>>;
-  let mails: EmailMessage[];
-  let Authorization: string;
-
+  let shop: Awaited<ReturnType<typeof openShop>>;
   beforeEach(async () => {
-    mails = [];
-    app = await createSpcndApp({
-      db: sqlite(':memory:'),
-      secret: 'marketing-secret-0123456789',
-      email: { send: async () => {} },
-      marketingEmail: { send: async (mail) => void mails.push(mail) },
-      auth: { passwordIterations: 1000 },
-      plugins: [MarketingPlugin],
-    });
-    await app.core.settings.set('store_name', 'Tea $& Co <3');
-    await app.core.settings.set('store_url', 'https://shop.test');
-    const auth = app.core.container.resolve(AUTH_SERVICE);
-    const login = { email: 'owner@example.com', password: 'owner-password' };
-    await auth.register({ ...login, role: 'admin' });
-    Authorization = `Bearer ${(await auth.login(login.email, login.password)).token}`;
+    shop = await openShop();
   });
-  afterEach(async () => {
-    await waiting(0);
-    await app.close();
-  });
+  afterEach(() => shop.close());
 
-  const waiting = (count: number) =>
-    vi.waitFor(async () => {
-      const jobs = await app.core.db.drizzle.select().from(app.core.db.schema.queueJobs);
-      expect(jobs).toHaveLength(count);
-    });
-  const request = (path: string, init?: RequestInit) =>
-    app.api.createHandler()(new Request(new URL(path, 'https://shop.test'), init));
   /** What a plain form in a page sends, without JavaScript. */
   const submit = (fields: Record<string, string>, headers = {}) =>
-    request(SIGN_UPS, { method: 'POST', headers, body: new URLSearchParams(fields) });
-  const save = async (settings: unknown) => {
-    const response = await request('/api/v1/marketing/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization },
-      body: JSON.stringify(settings),
+    shop.request('/api/store/marketing/signups', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams(fields),
     });
-    return { status: response.status, body: await response.json() };
-  };
+  const save = (settings: unknown) => shop.staff('PUT', '/settings', settings);
   const count = async () => {
-    await waiting(0);
-    const list = app.core.container.resolve(MAILING_LIST);
+    await shop.quiet();
+    const list = shop.core.container.resolve(MAILING_LIST);
     return (await list.people({ page: 1, perPage: 10 })).total;
   };
 
@@ -81,16 +49,16 @@ describe('what people see', () => {
     await save({ words: { confirmButton: 'Ja, gern' } });
 
     await submit({ email: 'ada@example.com' });
-    await waiting(0);
-    const html = await (await request('/api/store/marketing/confirm?t=x')).text();
-    for (const text of [html, mails[0]?.html]) {
+    await shop.quiet();
+    const html = await (await shop.request('/api/store/marketing/confirm?t=x')).text();
+    for (const text of [html, shop.mails[0]?.html]) {
       expect(text).toContain('lang="de"');
       expect(text).toContain('Post von Tea $&amp; Co &lt;3? &lt;script&gt;');
       expect(text).toContain('Ja, gern');
       expect(text).not.toContain('<script');
     }
-    expect(mails[0]?.subject).toBe('Post von Tea $& Co <3? <script>');
-    expect(mails[0]?.text).toContain('https://shop.test/api/store/marketing/confirm?t=');
+    expect(shop.mails[0]?.subject).toBe('Post von Tea $& Co <3? <script>');
+    expect(shop.mails[0]?.text).toContain('https://shop.test/api/store/marketing/confirm?t=');
     await save({ words: { confirmButton: '' } });
     expect((await save({})).body.words.confirmButton).toBe('Yes, sign me up');
   });
@@ -112,12 +80,14 @@ describe('what people see', () => {
   });
 
   it('stays between the reader and the shop', async () => {
-    const page = await request('/api/store/marketing/leave?t=secret');
+    const page = await shop.request('/api/store/marketing/leave?t=secret');
     expect(page.headers.get('Referrer-Policy')).toBe('strict-origin');
     expect(page.headers.get('Cache-Control')).toBe('no-store');
     // Nothing is loaded from anywhere, and the token isn't repeated.
     expect(await page.text()).not.toMatch(/src=|@import|secret/);
-    expect((await request('/api/store/marketing/leave?t=x', { method: 'POST' })).status).toBe(404);
+    expect((await shop.request('/api/store/marketing/leave?t=x', { method: 'POST' })).status).toBe(
+      404,
+    );
   });
 
   it('gives a machine the usual answer, and does nothing with it', async () => {

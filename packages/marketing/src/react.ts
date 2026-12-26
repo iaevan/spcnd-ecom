@@ -1,0 +1,22 @@
+import { createElement, useEffect, useRef } from 'react';
+import { start } from './client/index.js';
+
+/**
+ * The sign-up form that the shop owner chose for this place, or nothing. `baseUrl` is the
+ * one that you give to `SpcndProvider`, if any.
+ */
+export function SignUpForm({
+  place = 'footer',
+  baseUrl = '',
+}: { place?: string; baseUrl?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const here = box.current;
+    if (!here) return;
+    here.dataset.spcndForm = place;
+    here.replaceChildren();
+    // Without a connection the page just has no form.
+    start(here, baseUrl).catch(() => {});
+  }, [place, baseUrl]);
+  return createElement('div', { ref: box });
+}

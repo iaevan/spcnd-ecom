@@ -6,6 +6,7 @@ import {
   SCHEDULED_JOBS,
   SETTINGS_SERVICE,
   SPCND_DB,
+  type SpcndCore,
   filterCouponList,
   filterPersonalData,
   personalDataErased,
@@ -14,17 +15,28 @@ import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { eq, notExists } from 'drizzle-orm';
 import { Codes } from './codes.js';
 import { Displays } from './displays.js';
+import { CSS, formHtml } from './forms.js';
 import { MailingList, type SignUp } from './mailing-list.js';
 import { SIGN_UPS, marketingRoutes } from './routes.js';
 import { MarketingSettingsStore } from './settings.js';
 import { migrations, tables } from './tables.js';
 
-export type { Display } from './displays.js';
+export type { Display, Displays } from './displays.js';
 export type { LogEntry, MailingList, Person, PersonRecord } from './mailing-list.js';
 export type { Offer } from './tables.js';
 export { DEFAULT_WORDS, type MarketingSettings, type Words } from './settings.js';
 
 export const MAILING_LIST = createToken<MailingList>('MailingList');
+export const DISPLAYS = createToken<Displays>('Displays');
+const SIGN_UP_FORM = createToken<(place: string) => Promise<string>>('SignUpForm');
+
+/**
+ * The form that the shop shows at a place now, for a page that the server makes. Empty when
+ * there is none, or when the shop doesn't use this package.
+ */
+export async function signUpForm(core: SpcndCore, place: string): Promise<string> {
+  return (await core.container.tryResolve(SIGN_UP_FORM)?.(place)) ?? '';
+}
 
 /** An email list that people join and leave by themselves. */
 export const MarketingPlugin = defineSpcndPlugin({
@@ -43,6 +55,12 @@ export const MarketingPlugin = defineSpcndPlugin({
     const transport = () => container.resolve(MARKETING_EMAIL_TRANSPORT);
     const list = new MailingList({ db, settings, marketing, codes, transport });
     container.register(MAILING_LIST, list);
+    container.register(DISPLAYS, displays);
+    container.register(SIGN_UP_FORM, async (place) => {
+      const form = (await displays.shown()).find((display) => display.place === place);
+      if (!form) return '';
+      return `<style>${CSS}</style>${await formHtml(settings, await marketing.words(), form)}`;
+    });
 
     queue.process(SIGN_UPS, ({ payload }) => list.signUp(payload as unknown as SignUp));
     container.resolve(SCHEDULED_JOBS).register({

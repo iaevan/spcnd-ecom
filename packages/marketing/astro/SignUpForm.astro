@@ -1,0 +1,16 @@
+---
+import type { SpcndCore } from '@spacendigital/core';
+import { signUpForm } from '@spacendigital/marketing';
+
+interface Props {
+  core: SpcndCore;
+  /** The shop owner chooses in the admin which form stands here. */
+  place?: string;
+}
+const { core, place = 'footer' } = Astro.props;
+---
+<Fragment set:html={await signUpForm(core, place)} />
+<script>
+  import { start } from '@spacendigital/marketing/client';
+  start();
+</script>

@@ -18,8 +18,10 @@ import {
 import type { Context } from 'hono';
 import type { Code, Codes } from './codes.js';
 import type { Displays } from './displays.js';
+import { CSS, formHtml, wordsOf } from './forms.js';
 import { type PageContent, page } from './html.js';
 import type { MailingList, SignUp } from './mailing-list.js';
+import { script } from './script.generated.js';
 import type { MarketingSettingsStore } from './settings.js';
 
 export const SIGN_UPS = 'marketing.sign-up';
@@ -67,6 +69,22 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     return { code: code.code, text, inCart };
   };
 
+  // The same for everyone, so browsers and servers in between may keep it for a while.
+  app.get('/displays', async (c) => {
+    const words = await marketing.words();
+    const shown = await Promise.all(
+      (await displays.shown()).map(async ({ id, kind, place, ...display }) => {
+        return { id, kind, place, html: await formHtml(settings, words, { id, ...display }) };
+      }),
+    );
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json({ css: CSS, displays: shown });
+  });
+  app.get('/script.js', (c) => {
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(script, 200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+  });
+
   /**
    * An address from a form. Whoever sends it learns nothing about it: the answer comes
    * before anyone looked whether it's on the list, and is the same for each.
@@ -97,14 +115,15 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     const { confirm } = await marketing.get();
     let code: Code | null = null;
     if (!input.website) {
-      const display = await displays.find(Number(input.display) || 0);
+      const display = await displays.seen(Number(input.display) || 0);
+      const shop = await settings.getString('store_name');
       // Each time a new one, because nobody may see from it whether the address is known.
       if (display && !confirm) code = await codes.make(display.id);
       const form = String(input.form ?? '');
       const signUp: SignUp = {
         email,
         form: display?.name ?? (/^[\w-]{1,50}$/.test(form) ? form : ''),
-        words: words.promise,
+        words: display ? wordsOf(display, words, shop).promise : words.promise,
         token: randomToken(),
         displayId: display?.id ?? null,
         codeId: code?.id,

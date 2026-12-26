@@ -2,12 +2,19 @@ import { NotFoundError, SpcndError, nowIso } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
 import { type SQL, and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { type Offer, tables } from './tables.js';
+import { type DisplayWords, type Kind, type Offer, tables } from './tables.js';
 
 /** What the shop shows to get people on the list, with what its codes sold. */
 export interface Display {
   id: number;
   name: string;
+  kind: Kind;
+  /** Which place in the shop's pages it's for. */
+  place: string;
+  live: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  words: DisplayWords | null;
   offer: Offer | null;
   createdAt: string;
   changedAt: string;
@@ -17,6 +24,24 @@ export interface Display {
   orders: number;
   sales: string;
 }
+
+type Fields = Pick<
+  Display,
+  'name' | 'kind' | 'place' | 'live' | 'startsAt' | 'endsAt' | 'words' | 'offer'
+>;
+
+const NEW: Omit<Fields, 'name'> = {
+  kind: 'form',
+  place: 'footer',
+  live: false,
+  startsAt: null,
+  endsAt: null,
+  words: null,
+  offer: null,
+};
+
+/** Someone may still have a page open that shows what ended a moment ago. */
+const GRACE = 24 * 60 * 60 * 1000;
 
 /** The orders that the shop's reports count as sales. */
 const SOLD = ['processing', 'completed', 'on-hold'] as const;
@@ -39,13 +64,33 @@ export class Displays {
     return (await this.read(eq(tables(this.db).displays.id, id)))[0];
   }
 
+  /** What shoppers see now, the newest first. */
+  async shown(): Promise<Row[]> {
+    const { displays } = tables(this.db);
+    const rows = await this.db.drizzle
+      .select()
+      .from(displays)
+      .where(eq(displays.live, true))
+      .orderBy(desc(displays.id));
+    return rows.filter((row) => isOn(row, 0));
+  }
+
+  /** The display that a sign-up came from, unless it's one that nobody can have seen. */
+  async seen(id: number): Promise<Row | undefined> {
+    const { displays } = tables(this.db);
+    const [row] = await this.db.drizzle.select().from(displays).where(eq(displays.id, id));
+    return row && isOn(row, GRACE) ? row : undefined;
+  }
+
   async create(input: unknown): Promise<Display> {
-    const { name, offer = null } = readDisplay(input);
+    const { name, ...fields } = readDisplay(input);
     if (name === undefined) throw wrong('A display needs a name.');
     const now = nowIso();
+    const values = { ...NEW, ...fields, name, createdAt: now, changedAt: now };
+    checkDates(values);
     const id = await this.db.transaction(async (tx) => {
       const { displays } = tables(tx);
-      await tx.drizzle.insert(displays).values({ name, offer, createdAt: now, changedAt: now });
+      await tx.drizzle.insert(displays).values(values);
       const [made] = await tx.drizzle
         .select({ id: displays.id })
         .from(displays)
@@ -60,7 +105,7 @@ export class Displays {
   /** Changes what is given and leaves the rest. */
   async update(id: number, input: unknown): Promise<Display> {
     const changes = readDisplay(input);
-    await this.get(id);
+    checkDates({ ...(await this.get(id)), ...changes });
     const { displays } = tables(this.db);
     await this.db.drizzle
       .update(displays)
@@ -149,17 +194,67 @@ function readObject<T extends string>(input: unknown, what: string, keys: readon
   return input as Partial<Record<T, unknown>>;
 }
 
-function readDisplay(input: unknown): { name?: string; offer?: Offer | null } {
-  const { name, offer } = readObject(input, 'A display', ['name', 'offer']);
-  const changes: { name?: string; offer?: Offer | null } = {};
-  if (name !== undefined) {
-    if (typeof name !== 'string' || !name.trim() || name.trim().length > 50) {
-      throw wrong('The name of a display has 1 to 50 letters.');
-    }
-    changes.name = name.trim();
+const FIELDS = ['name', 'kind', 'place', 'live', 'startsAt', 'endsAt', 'words', 'offer'] as const;
+
+/** Only what is there, so that a change leaves the rest as it was. */
+function readDisplay(input: unknown): Partial<Fields> {
+  const given = readObject(input, 'A display', FIELDS);
+  const fields: Partial<Fields> = {};
+  if (given.name !== undefined) {
+    fields.name = readText(given.name, 'The name of a display', 50);
+    if (!fields.name) throw wrong('A display needs a name.');
   }
-  if (offer !== undefined) changes.offer = offer === null ? null : readOffer(offer);
-  return changes;
+  if (given.kind !== undefined) {
+    if (given.kind !== 'form') throw wrong('The kind of a display is "form".');
+    fields.kind = given.kind;
+  }
+  if (given.place !== undefined) {
+    if (typeof given.place !== 'string' || !/^[a-z0-9-]{1,50}$/.test(given.place)) {
+      throw wrong('A place is a word like "footer", with a-z, 0-9 and hyphens.');
+    }
+    fields.place = given.place;
+  }
+  if (given.live !== undefined) {
+    if (typeof given.live !== 'boolean') throw wrong('live is true or false.');
+    fields.live = given.live;
+  }
+  if (given.startsAt !== undefined) fields.startsAt = readMoment(given.startsAt, 'startsAt');
+  if (given.endsAt !== undefined) fields.endsAt = readMoment(given.endsAt, 'endsAt');
+  if (given.words !== undefined) {
+    const words = readObject(given.words ?? {}, 'words', ['title', 'text', 'button', 'promise']);
+    fields.words = Object.fromEntries(
+      Object.entries(words).map(([key, text]) => [key, readText(text, `"${key}"`, 1000)]),
+    );
+  }
+  if (given.offer !== undefined)
+    fields.offer = given.offer === null ? null : readOffer(given.offer);
+  return fields;
+}
+
+function readText(value: unknown, what: string, most: number): string {
+  const text = typeof value === 'string' ? value.trim() : null;
+  if (text === null || text.length > most) throw wrong(`${what} has at most ${most} letters.`);
+  return text;
+}
+
+function readMoment(value: unknown, name: string): string | null {
+  if (value === null) return null;
+  const isMoment = typeof value === 'string' && /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(value);
+  const time = isMoment ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) throw wrong(`${name} is a moment like "2026-12-31T23:59:00Z", or null.`);
+  return new Date(time).toISOString();
+}
+
+function checkDates({ startsAt, endsAt }: { startsAt: string | null; endsAt: string | null }) {
+  if (startsAt && endsAt && endsAt <= startsAt) throw wrong('A display ends after it starts.');
+}
+
+type Row = Omit<Display, 'codes' | 'orders' | 'sales'>;
+
+function isOn({ live, startsAt, endsAt }: Row, grace: number): boolean {
+  const now = Date.now();
+  if (!live || (startsAt && Date.parse(startsAt) > now)) return false;
+  return !endsAt || Date.parse(endsAt) + grace > now;
 }
 
 const OFFER_KEYS = [

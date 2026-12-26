@@ -28,14 +28,58 @@ the links in the emails start with it.
 The shop owner can switch 2 and 3 off, for example for a shop that sells only in the US. An address
 that nobody confirms is deleted after 30 days. One address gets at most three of these emails a day.
 
-## A code for joining
+## The form in the shop's pages
 
-A display is what the shop shows to get people on the list. It can give each new subscriber a discount
-code of their own:
+A display is what the shop shows to get people on the list. The owner makes one, says what it says and
+from when to when, and switches it on. The newest one that is on at a place is the one that shows.
 
 ```http
 POST /api/v1/marketing/displays
-{ "name": "Welcome", "offer": { "type": "percent", "amount": "10", "prefix": "WELCOME", "daysValid": 30 } }
+{ "name": "Footer", "place": "footer", "live": true, "words": { "title": "10% off your first order" } }
+```
+
+The shop's theme only says where forms can stand:
+
+```astro
+---
+import SignUpForm from '@spacendigital/marketing/astro/SignUpForm.astro';
+---
+<SignUpForm core={app.core} place="footer" />
+```
+
+```tsx
+import { SignUpForm } from '@spacendigital/marketing/react';
+
+<SignUpForm place="footer" />
+```
+
+```html
+<div data-spcnd-form="footer"></div>
+<script src="/api/store/marketing/script.js" async></script>
+```
+
+All three show the same form. In Astro it's in the page from the start and works without JavaScript. In
+the other two it comes a moment later, so give its place a `min-height` if things below it may not move.
+It takes the font, size and colour of the page around it, and its button the shop's own colour
+(`email_base_color`). The script is less than 2 KB, and nothing comes from another company's server.
+
+After a sign-up that puts a code in the cart, the page gets the event `spcnd:cart-updated`.
+
+| In a display | |
+| --- | --- |
+| `name` | For the owner |
+| `place` | Where in the pages: `footer` unless given |
+| `live`, `startsAt`, `endsAt` | Whether it's on, and from when to when |
+| `words` | `title`, `text`, `button`, `promise`. What isn't there comes from the settings |
+| `offer` | What a new subscriber gets |
+
+## A code for joining
+
+A display can give each new subscriber a discount code of their own:
+
+```http
+PUT /api/v1/marketing/displays/1
+{ "offer": { "type": "percent", "amount": "10", "prefix": "WELCOME", "daysValid": 30 } }
 ```
 
 | In `offer` | |
@@ -65,6 +109,8 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 
 | For the shop's pages | |
 | --- | --- |
+| `GET /api/store/marketing/displays` | What's on now, as HTML. The same for everyone, so it may be kept for five minutes |
+| `GET /api/store/marketing/script.js` | The script for shops without a framework |
 | `POST /api/store/marketing/signups` | `email`, and `display` or `form` to say where it happened. As JSON it answers `{ message, code }`. A plain form without JavaScript gets a page. Hide a field called `website`: who fills it in is a machine |
 | `GET`, `POST /api/store/marketing/confirm?t=…` | The page with the button, and the button |
 | `GET`, `POST /api/store/marketing/leave?t=…` | The same for leaving |

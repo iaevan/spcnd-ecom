@@ -1,10 +1,14 @@
 ---
+import SignUpForm from '@spacendigital/marketing/astro/SignUpForm.astro';
+import { getApp } from '../lib/app.js';
+
 interface Props {
   title?: string;
   /** What search engines show under the title. */
   description?: string;
 }
 const { title = 'spcnd demo store', description } = Astro.props;
+const { core } = await getApp();
 ---
 <!doctype html>
 <html lang="en">
@@ -20,6 +24,7 @@ const { title = 'spcnd demo store', description } = Astro.props;
       header a { color: inherit; text-decoration: none; }
       header nav { display: flex; gap: 1.25rem; font-size: 0.95rem; }
       main { max-width: 960px; margin: 0 auto; padding: 2rem; }
+      footer { max-width: 960px; margin: 0 auto; padding: 2rem; border-top: 1px solid #e4e4e7; }
       .brand { font-weight: 700; color: #7c3aed; }
       .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
       button.primary { background: #7c3aed; color: #fff; border: 0; border-radius: 6px; padding: 0.6rem 1.2rem; cursor: pointer; font-size: 1rem; }
@@ -44,5 +49,8 @@ const { title = 'spcnd demo store', description } = Astro.props;
     <main>
       <slot />
     </main>
+    <footer>
+      <SignUpForm core={core} place="footer" />
+    </footer>
   </body>
 </html>

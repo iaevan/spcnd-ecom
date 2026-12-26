@@ -106,6 +106,9 @@ importers:
       '@spacendigital/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@spacendigital/marketing':
+        specifier: workspace:*
+        version: link:../../packages/marketing
       astro:
         specifier: ^7.5.3
         version: 7.5.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
@@ -464,6 +467,21 @@ importers:
         specifier: ^4.13.28
         version: 4.13.28
     devDependencies:
+      '@types/react':
+        specifier: ^18.3.12
+        version: 18.3.33
+      '@types/react-dom':
+        specifier: ^18.3.1
+        version: 18.3.7(@types/react@18.3.33)
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
       spcnd-ecom:
         specifier: workspace:*
         version: link:../spcnd-ecom
