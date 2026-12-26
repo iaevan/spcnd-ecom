@@ -1,14 +1,14 @@
 ---
-import { canChoose, findVariation, type ProductChoices } from '@spacendigital/types';
+import { canChoose, findVariation, type PriceFormat, type ProductChoices } from '@spacendigital/types';
 import Price from './Price.astro';
 
 /** Choose the options of a variable product and put it in the cart. */
 interface Props {
   productId: number;
   choices: ProductChoices;
-  symbol?: string;
+  format: PriceFormat;
 }
-const { productId, choices, symbol = '$' } = Astro.props;
+const { productId, choices, format } = Astro.props;
 const { options, variations, selected } = choices;
 const start = findVariation(choices, selected);
 ---
@@ -28,7 +28,7 @@ const start = findVariation(choices, selected);
     <p class="price" aria-live="polite">
       {variations.map((v) => (
         <span data-variation={v.id} hidden={v !== start}>
-          <Price price={v.price} regularPrice={v.regularPrice} symbol={symbol} />
+          <Price price={v.price} regularPrice={v.regularPrice} format={format} />
         </span>
       ))}
     </p>

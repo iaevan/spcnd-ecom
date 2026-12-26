@@ -5,8 +5,8 @@ import type {
   OrderService,
   SettingsService,
 } from '@spacendigital/core';
-import { SpcndError, currencySymbol } from '@spacendigital/core';
-import { Money } from '@spacendigital/types';
+import { SpcndError } from '@spacendigital/core';
+import { Money, inCurrency } from '@spacendigital/types';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   EMAIL_TEMPLATES,
@@ -144,7 +144,7 @@ export class DbEmailService implements EmailService {
     return {
       orderNumber: await this.deps.orders.getOrderNumber(order),
       dateCreated: order.dateCreated,
-      currencySymbol: currencySymbol(order.currency),
+      priceFormat: inCurrency(await this.deps.settings.priceFormat(), order.currency),
       items: items.map((item) => ({
         name: item.name,
         quantity: item.quantity ?? 1,

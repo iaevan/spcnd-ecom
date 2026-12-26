@@ -1,5 +1,5 @@
 ---
-import { formatMinor, formatVariation } from '@spacendigital/astro';
+import { formatMinor, formatVariation, type PriceFormat } from '@spacendigital/astro';
 import Base from '../layouts/Base.astro';
 import { getApp } from '../lib/app.js';
 
@@ -14,9 +14,11 @@ interface StoreCart {
     totalMinor: number;
   }[];
   totals: { totalMinor: number };
+  currency: PriceFormat;
 }
 const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/store/cart');
 if (cart.items.length === 0) return Astro.redirect('/cart');
+const price = (minor: number) => formatMinor(minor, cart.currency);
 const gateways = await store.fetchWithSession<{ id: string; title: string; description: string }[]>(
   api,
   Astro.request,
@@ -76,10 +78,10 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
                 {item.name} × {item.quantity}
                 <small style="display: block;">{formatVariation(item.variation)}</small>
               </td>
-              <td>{formatMinor(item.totalMinor)}</td>
+              <td>{price(item.totalMinor)}</td>
             </tr>
           ))}
-          <tr><td><strong>Total</strong></td><td><strong>{formatMinor(cart.totals.totalMinor)}</strong></td></tr>
+          <tr><td><strong>Total</strong></td><td><strong>{price(cart.totals.totalMinor)}</strong></td></tr>
         </tbody>
       </table>
       <p style="font-size: 0.8rem; color: #71717a;">Taxes and shipping are calculated when you place the order.</p>

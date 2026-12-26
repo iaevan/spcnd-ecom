@@ -1,4 +1,4 @@
-import { Card, money } from '@spacendigital/ui';
+import { Card } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
 import {
   CartesianGrid,
@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { type RevenueReport, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 interface Leaderboards {
   products: { productId: number; name: string; itemsSold: number; netRevenueMinor: number }[];
@@ -27,6 +28,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 export function DashboardPage() {
+  const { minor } = useMoney();
   const revenue = useQuery({
     queryKey: ['reports', 'revenue'],
     queryFn: () => api.get<RevenueReport>('/reports/revenue'),
@@ -41,10 +43,10 @@ export function DashboardPage() {
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Dashboard</h1>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Gross sales" value={r ? money(r.grossSalesMinor) : '—'} />
-        <Stat label="Net revenue" value={r ? money(r.netRevenueMinor) : '—'} />
+        <Stat label="Gross sales" value={r ? minor(r.grossSalesMinor) : '—'} />
+        <Stat label="Net revenue" value={r ? minor(r.netRevenueMinor) : '—'} />
         <Stat label="Orders" value={r ? String(r.ordersCount) : '—'} />
-        <Stat label="Avg order value" value={r ? money(r.avgOrderValueMinor) : '—'} />
+        <Stat label="Avg order value" value={r ? minor(r.avgOrderValueMinor) : '—'} />
       </div>
 
       <Card title="Revenue over time">
@@ -70,7 +72,7 @@ export function DashboardPage() {
               <li key={p.productId} className="flex justify-between">
                 <span className="truncate">{p.name}</span>
                 <span className="text-zinc-500">
-                  {p.itemsSold} · {money(p.netRevenueMinor)}
+                  {p.itemsSold} · {minor(p.netRevenueMinor)}
                 </span>
               </li>
             ))}
@@ -81,7 +83,7 @@ export function DashboardPage() {
             {(boards.data?.coupons ?? []).map((c) => (
               <li key={c.couponId} className="flex justify-between">
                 <span>{c.code}</span>
-                <span className="text-zinc-500">{money(c.amountMinor)}</span>
+                <span className="text-zinc-500">{minor(c.amountMinor)}</span>
               </li>
             ))}
           </ul>
@@ -91,7 +93,7 @@ export function DashboardPage() {
             {(boards.data?.customers ?? []).map((c) => (
               <li key={c.customerId} className="flex justify-between">
                 <span className="truncate">{c.name}</span>
-                <span className="text-zinc-500">{money(c.totalSpendMinor)}</span>
+                <span className="text-zinc-500">{minor(c.totalSpendMinor)}</span>
               </li>
             ))}
           </ul>

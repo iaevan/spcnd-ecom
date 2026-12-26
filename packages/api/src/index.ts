@@ -59,7 +59,7 @@ const PUBLIC_V1_GET = [
   /^\/products-categories\/?$/,
   /^\/products-tags\/?$/,
   /^\/products-reviews\/?$/,
-  /^\/data\/(countries|currencies)\/?$/,
+  /^\/data\/(countries|currencies(\/current)?)\/?$/,
 ];
 
 function v1Path(c: Context): string {

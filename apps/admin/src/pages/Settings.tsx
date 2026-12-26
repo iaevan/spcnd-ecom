@@ -35,6 +35,7 @@ export function SettingsPage() {
     onSuccess: () => {
       setSaved(true);
       queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['currency'] });
       setTimeout(() => setSaved(false), 2000);
     },
   });

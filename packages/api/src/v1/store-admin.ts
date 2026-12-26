@@ -341,6 +341,10 @@ export function storeAdminRoutes() {
   // --- Data -------------------------------------------------------------------
   app.get('/data/countries', (c) => c.json(COUNTRIES));
   app.get('/data/currencies', (c) => c.json(CURRENCIES));
+  /** The shop's own, and how it writes its prices. */
+  app.get('/data/currencies/current', async (c) =>
+    c.json(await c.get('core').settings.priceFormat()),
+  );
 
   return app;
 }

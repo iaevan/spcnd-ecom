@@ -18,8 +18,17 @@ A product with sizes or colours needs the picker instead of the button:
 ```astro
 const choices = await store.choices(product); // null without options
 ---
-{choices ? <OptionPicker productId={product.id} choices={choices} />
+{choices ? <OptionPicker productId={product.id} choices={choices} format={format} />
          : <AddToCartButton productId={product.id} />}
+```
+
+Prices need to know how the shop writes them, from its currency settings:
+
+```astro
+const format = await store.priceFormat();
+---
+<ProductCard product={product} format={format} />
+<p>{formatPrice(order.total, inCurrency(format, order.currency))}</p>
 ```
 
 The pictures and everything else on a product's page:

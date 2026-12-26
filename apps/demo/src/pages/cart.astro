@@ -1,5 +1,5 @@
 ---
-import { formatMinor, formatVariation } from '@spacendigital/astro';
+import { formatMinor, formatVariation, type PriceFormat } from '@spacendigital/astro';
 import Base from '../layouts/Base.astro';
 import { getApp } from '../lib/app.js';
 
@@ -21,8 +21,10 @@ interface StoreCart {
     totalTaxMinor: number;
     totalMinor: number;
   };
+  currency: PriceFormat;
 }
 const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/store/cart');
+const price = (minor: number) => formatMinor(minor, cart.currency);
 ---
 <Base title="Cart — spcnd demo store">
   <h1>Your cart</h1>
@@ -44,7 +46,7 @@ const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/s
               <td>
                 <input type="number" min="0" value={item.quantity} data-qty={item.key} style="width: 4rem;" />
               </td>
-              <td>{formatMinor(item.totalMinor)}</td>
+              <td>{price(item.totalMinor)}</td>
               <td><button data-remove={item.key}>✕</button></td>
             </tr>
           ))}
@@ -58,11 +60,11 @@ const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/s
       {cart.coupons.length > 0 && <p>Applied: {cart.coupons.join(', ')}</p>}
 
       <div style="text-align: right; margin-top: 1rem;">
-        <p>Subtotal: {formatMinor(cart.totals.subtotalMinor)}</p>
-        {cart.totals.discountTotalMinor > 0 && <p>Discount: −{formatMinor(cart.totals.discountTotalMinor)}</p>}
-        {cart.totals.totalTaxMinor > 0 && <p>Tax: {formatMinor(cart.totals.totalTaxMinor)}</p>}
+        <p>Subtotal: {price(cart.totals.subtotalMinor)}</p>
+        {cart.totals.discountTotalMinor > 0 && <p>Discount: −{price(cart.totals.discountTotalMinor)}</p>}
+        {cart.totals.totalTaxMinor > 0 && <p>Tax: {price(cart.totals.totalTaxMinor)}</p>}
         <p style="font-size: 1.2rem; font-weight: 700;" data-testid="cart-total">
-          Total: {formatMinor(cart.totals.totalMinor)}
+          Total: {price(cart.totals.totalMinor)}
         </p>
         <a href="/checkout"><button class="primary" data-testid="to-checkout">Proceed to checkout</button></a>
       </div>
