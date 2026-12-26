@@ -91,21 +91,6 @@ describe('email package', () => {
     await core.close();
   });
 
-  it('fires the merchant new_order only once per order (order_events guard)', async () => {
-    const transport = new ConsoleTransport();
-    const core = await createCore(transport);
-    await core.settings.set('merchant_email', 'owner@store.test');
-    const order = await core.orders.create({ billing: { email: 'x@y.z' } });
-    await core.orders.setStatus(order.id, 'processing');
-    await core.orders.setStatus(order.id, 'on-hold');
-    await core.orders.setStatus(order.id, 'processing');
-    const merchantMails = transport.sent.filter(
-      (m) => m.to === 'owner@store.test' && m.subject.includes('New order'),
-    );
-    expect(merchantMails).toHaveLength(1);
-    await core.close();
-  });
-
   it('writes amounts the way the shop does', async () => {
     const transport = new ConsoleTransport();
     const core = await createCore(transport);
@@ -118,6 +103,21 @@ describe('email package', () => {
     await core.checkout.processCheckout('e1', { billing: BILLING, paymentMethod: 'cod' });
     const processing = transport.sent.find((m) => m.to === BILLING.email);
     expect(processing?.html).toContain('1.250,00 €');
+    await core.close();
+  });
+
+  it('fires the merchant new_order only once per order (order_events guard)', async () => {
+    const transport = new ConsoleTransport();
+    const core = await createCore(transport);
+    await core.settings.set('merchant_email', 'owner@store.test');
+    const order = await core.orders.create({ billing: { email: 'x@y.z' } });
+    await core.orders.setStatus(order.id, 'processing');
+    await core.orders.setStatus(order.id, 'on-hold');
+    await core.orders.setStatus(order.id, 'processing');
+    const merchantMails = transport.sent.filter(
+      (m) => m.to === 'owner@store.test' && m.subject.includes('New order'),
+    );
+    expect(merchantMails).toHaveLength(1);
     await core.close();
   });
 
