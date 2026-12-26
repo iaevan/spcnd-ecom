@@ -1,0 +1,102 @@
+---
+import { canChoose, findVariation, type ProductChoices } from '@spacendigital/types';
+import Price from './Price.astro';
+
+/** Choose the options of a variable product and put it in the cart. */
+interface Props {
+  productId: number;
+  choices: ProductChoices;
+  symbol?: string;
+}
+const { productId, choices, symbol = '$' } = Astro.props;
+const { options, variations, selected } = choices;
+const start = findVariation(choices, selected);
+---
+{variations.length === 0 ? <p>This one can't be bought right now.</p> : (
+  <form class="spcnd-picker" data-product-id={productId} data-choices={JSON.stringify(choices)}>
+    {options.map(({ name, values }) => (
+      <fieldset>
+        <legend>{name}</legend>
+        {values.map((value) => (
+          <label class:list={{ gone: !canChoose(choices, selected, name, value) }}>
+            <input type="radio" name={name} value={value} checked={selected[name] === value} />
+            <span>{value}</span>
+          </label>
+        ))}
+      </fieldset>
+    ))}
+    <p class="price" aria-live="polite">
+      {variations.map((v) => (
+        <span data-variation={v.id} hidden={v !== start}>
+          <Price price={v.price} regularPrice={v.regularPrice} symbol={symbol} />
+        </span>
+      ))}
+    </p>
+    <button class="spcnd-add" data-testid="add-to-cart" disabled={!start?.available}>
+      {!start ? 'Choose first' : start.available ? 'Add to cart' : 'Sold out'}
+    </button>
+    <p role="status"></p>
+  </form>
+)}
+<script>
+  import { addToCart } from '@spacendigital/astro/client';
+  import { canChoose, findVariation, type ProductChoices } from '@spacendigital/types';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('.spcnd-picker')) {
+    const choices = JSON.parse(form.dataset.choices ?? '') as ProductChoices;
+    const button = form.querySelector('button') as HTMLButtonElement;
+    const status = form.querySelector('[role=status]') as HTMLElement;
+    const chosen = () => Object.fromEntries(new FormData(form)) as Record<string, string>;
+
+    form.addEventListener('change', () => {
+      const values = chosen();
+      const variation = findVariation(choices, values);
+      for (const input of form.querySelectorAll('input')) {
+        const there = canChoose(choices, values, input.name, input.value);
+        input.closest('label')?.classList.toggle('gone', !there);
+      }
+      for (const price of form.querySelectorAll<HTMLElement>('[data-variation]')) {
+        price.hidden = Number(price.dataset.variation) !== variation?.id;
+      }
+      const all = choices.options.every(({ name }) => values[name]);
+      button.disabled = !variation?.available;
+      button.textContent = variation?.available
+        ? 'Add to cart'
+        : variation
+          ? 'Sold out'
+          : all
+            ? "Doesn't come like this"
+            : 'Choose first';
+      status.textContent = '';
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const variation = chosen();
+      button.disabled = true;
+      const problem = await addToCart({
+        productId: Number(form.dataset.productId),
+        variationId: findVariation(choices, variation)?.id,
+        variation,
+      });
+      if (!problem) button.textContent = 'Added ✓';
+      status.textContent = problem ?? '';
+      button.disabled = false;
+    });
+  }
+</script>
+<style>
+  fieldset { border: 0; margin: 0 0 1rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  legend { font-weight: 600; padding: 0; margin-bottom: 0.4rem; }
+  label { margin: 0; cursor: pointer; color: inherit; font-size: 1rem; }
+  input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  label span { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 0.9rem; border: 1px solid #71717a; border-radius: 6px; }
+  input:checked + span { background: #18181b; border-color: #18181b; color: #fff; }
+  input:focus-visible + span { outline: 2px solid #7c3aed; outline-offset: 2px; }
+  .gone span { text-decoration: line-through; color: #71717a; border-style: dashed; }
+  .gone input:checked + span { color: #fff; }
+  .price { font-size: 1.3rem; min-height: 1.5em; }
+  .spcnd-add { background: #7c3aed; color: #fff; border: 0; border-radius: 6px; padding: 0.6rem 1rem; cursor: pointer; }
+  .spcnd-add:disabled { opacity: 0.6; cursor: not-allowed; }
+  [role='status']:empty { display: none; }
+</style>

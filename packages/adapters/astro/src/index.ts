@@ -1,5 +1,5 @@
 import type { Product, SpcndCore } from '@spacendigital/core';
-import { Money } from '@spacendigital/types';
+import { Money, type ProductChoices } from '@spacendigital/types';
 
 /**
  * Astro integration surface (docs/AGENTS.md §10):
@@ -8,7 +8,8 @@ import { Money } from '@spacendigital/types';
  * - `storefront(core)` — SSR helpers .astro frontmatter calls directly (no
  *   HTTP loopback for reads).
  * - `./components/*` — drop-in .astro components (ProductCard, Price,
- *   AddToCartButton) compiled by the consuming Astro app.
+ *   AddToCartButton, OptionPicker) compiled by the consuming Astro app.
+ * - `./client` — what those components call in the browser.
  */
 
 interface FetchApp {
@@ -31,6 +32,10 @@ export function storefront(core: SpcndCore) {
     async productBySlug(slug: string): Promise<Product | undefined> {
       const product = await core.products.getBySlug(slug);
       return product?.status === 'publish' ? product : undefined;
+    },
+    /** What a shopper can choose on a variable product, for `OptionPicker`. */
+    async choices(product: Product): Promise<ProductChoices | null> {
+      return product.type === 'variable' ? core.products.getChoices(product.id) : null;
     },
     async categories() {
       return core.db.drizzle.select().from(core.db.schema.productCategories);
@@ -58,6 +63,13 @@ export function storefront(core: SpcndCore) {
       return (await response.json()) as T;
     },
   };
+}
+
+/** The chosen options of a cart line in words: "Colour: Black, Size: L". */
+export function formatVariation(variation: Record<string, string>): string {
+  return Object.entries(variation)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join(', ');
 }
 
 /** Storefront money formatting for stored fixed-decimal strings. */

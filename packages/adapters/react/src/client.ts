@@ -3,12 +3,23 @@
  * browse). Framework-free; the hooks in hooks.ts wrap it for React.
  */
 
+import type { ProductChoices } from '@spacendigital/types';
+
+export {
+  type ProductChoices,
+  type VariationChoice,
+  canChoose,
+  findVariation,
+} from '@spacendigital/types';
+
 export interface StoreCart {
   items: {
     key: string;
     productId: number;
     variationId: number | null;
     name: string;
+    /** The chosen options, such as `{ Size: 'L' }`; empty without any. */
+    variation: Record<string, string>;
     quantity: number;
     unitPriceMinor: number;
     totalMinor: number;
@@ -100,10 +111,17 @@ export function createClient(options: SpcndClientOptions = {}) {
       list: (query: Record<string, string> = {}) =>
         request<StoreProduct[]>(`/api/v1/products?${new URLSearchParams(query)}`),
       get: (id: number) => request<StoreProduct>(`/api/v1/products/${id}`),
+      choices: (id: number) => request<ProductChoices>(`/api/v1/products/${id}/choices`),
     },
     cart: {
       get: () => request<StoreCart>('/api/store/cart'),
-      addItem: (input: { productId: number; quantity?: number; variationId?: number }) =>
+      addItem: (input: {
+        productId: number;
+        quantity?: number;
+        variationId?: number;
+        /** The chosen options, for a variation that takes any value of one. */
+        variation?: Record<string, string>;
+      }) =>
         request<{ key: string; cart: StoreCart }>('/api/store/cart/items', {
           method: 'POST',
           body: JSON.stringify(input),

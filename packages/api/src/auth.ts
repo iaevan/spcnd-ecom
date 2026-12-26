@@ -95,8 +95,13 @@ function deny(c: Context, status: 401 | 403, code: string, message: string) {
 
 export interface RequireStaffOptions {
   capability?: Capability;
-  /** Skip auth for this request (e.g. public catalog reads). */
+  /** Let anyone make this request (e.g. catalog reads). `isStaff` still tells who's asking. */
   isPublic?: (c: Context<ApiEnv>) => boolean;
+}
+
+/** Whether staff make this request. Public routes show everyone else less. */
+export function isStaff(c: Context<ApiEnv>): boolean {
+  return c.get('staff') === true;
 }
 
 /**
@@ -104,8 +109,21 @@ export interface RequireStaffOptions {
  * prototyping only.
  */
 export function requireStaff(options: RequireStaffOptions = {}): MiddlewareHandler<ApiEnv> {
+  const capability = options.capability ?? 'manage_woocommerce';
   return async (c: Context<ApiEnv>, next: Next) => {
-    if (options.isPublic?.(c)) return next();
+    if (options.isPublic?.(c)) {
+      const caller = await authenticateRequest(c);
+      if (!caller && bearerToken(c) && resolveAuth(c)) {
+        return deny(c, 401, 'spcnd_rest_login_ended', 'Please log in again.');
+      }
+      c.set(
+        'staff',
+        caller !== null &&
+          can(caller.customer.role, capability) &&
+          (caller.via !== 'api_key' || keyAllows(caller.permissions, c.req.method)),
+      );
+      return next();
+    }
     if (!resolveAuth(c)) {
       return deny(
         c,
@@ -118,7 +136,6 @@ export function requireStaff(options: RequireStaffOptions = {}): MiddlewareHandl
     if (!principal) {
       return deny(c, 401, 'woocommerce_rest_cannot_view', 'Sorry, you cannot list resources.');
     }
-    const capability = options.capability ?? 'manage_woocommerce';
     if (!can(principal.customer.role, capability)) {
       return deny(c, 403, 'woocommerce_rest_forbidden', 'Sorry, you are not allowed to do that.');
     }
@@ -131,6 +148,7 @@ export function requireStaff(options: RequireStaffOptions = {}): MiddlewareHandl
       );
     }
     (c as unknown as Context<AuthEnv>).set('principal', principal);
+    c.set('staff', true);
     await next();
   };
 }

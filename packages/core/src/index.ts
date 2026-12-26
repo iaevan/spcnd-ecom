@@ -16,6 +16,7 @@ export * from './settings/service.js';
 export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
+export { type VariationInput, optionsOf } from './catalog/variations.js';
 export * from './customers/customer-service.js';
 export * from './coupons/coupon-service.js';
 export * from './discounts/discounts.js';

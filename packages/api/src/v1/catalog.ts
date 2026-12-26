@@ -1,5 +1,35 @@
-import type { ProductListQuery } from '@spacendigital/core';
-import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import {
+  NotFoundError,
+  type Product,
+  type ProductListQuery,
+  type ProductVariation,
+  type Review,
+} from '@spacendigital/core';
+import { desc, eq } from 'drizzle-orm';
+import type { Context } from 'hono';
+import { isStaff } from '../auth.js';
+import { type ApiEnv, createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+
+/** A product without what only staff may see: paid files, the note for buyers, the password. */
+function forShoppers({ downloads: _d, purchaseNote: _n, postPassword: _p, ...product }: Product) {
+  return product;
+}
+
+function variationForShoppers({ downloads: _d, ...variation }: ProductVariation) {
+  return variation;
+}
+
+function reviewForShoppers({ authorEmail: _e, customerId: _c, ...review }: Review) {
+  return review;
+}
+
+/** The product, or "not found" for shoppers when it isn't published. */
+async function visibleProduct(c: Context<ApiEnv>): Promise<Product> {
+  const id = intParam(c, 'id');
+  const product = await c.get('core').products.get(id);
+  if (product.status !== 'publish' && !isStaff(c)) throw new NotFoundError('Product', id);
+  return product;
+}
 
 /** /api/v1 products + variations + categories + tags (clean JSON shapes). */
 export function catalogRoutes() {
@@ -27,7 +57,7 @@ export function catalogRoutes() {
     };
     const result = await core.products.list(query);
     setListHeaders(c, result.total, result.totalPages, result.page);
-    return c.json(result.items);
+    return c.json(isStaff(c) ? result.items : result.items.map(forShoppers));
   });
 
   app.post('/products', async (c) => {
@@ -37,7 +67,8 @@ export function catalogRoutes() {
   });
 
   app.get('/products/:id', async (c) => {
-    return c.json(await c.get('core').products.get(intParam(c, 'id')));
+    const product = await visibleProduct(c);
+    return c.json(isStaff(c) ? product : forShoppers(product));
   });
 
   app.put('/products/:id', async (c) => {
@@ -56,7 +87,17 @@ export function catalogRoutes() {
   });
 
   app.get('/products/:id/variations', async (c) => {
-    return c.json(await c.get('core').products.getVariations(intParam(c, 'id')));
+    const { id } = await visibleProduct(c);
+    const variations = await c.get('core').products.getVariations(id);
+    return c.json(
+      isStaff(c) ? variations : variations.filter((v) => v.enabled).map(variationForShoppers),
+    );
+  });
+
+  /** The options, what each combination costs and whether it's there, for an option picker. */
+  app.get('/products/:id/choices', async (c) => {
+    const { id } = await visibleProduct(c);
+    return c.json(await c.get('core').products.getChoices(id));
   });
 
   app.post('/products/:id/variations', async (c) => {
@@ -77,7 +118,8 @@ export function catalogRoutes() {
   });
 
   app.get('/products/:id/related', async (c) => {
-    return c.json(await c.get('core').products.getRelatedIds(intParam(c, 'id')));
+    const { id } = await visibleProduct(c);
+    return c.json(await c.get('core').products.getRelatedIds(id));
   });
 
   // --- Categories & tags (flat CRUD over the taxonomy tables) --------------
@@ -131,8 +173,11 @@ export function catalogRoutes() {
   });
 
   app.get('/products-reviews', async (c) => {
-    const core = c.get('core');
-    return c.json(await core.db.drizzle.select().from(core.db.schema.reviews));
+    const { db } = c.get('core');
+    const { reviews } = db.schema;
+    const rows = db.drizzle.select().from(reviews).orderBy(desc(reviews.id));
+    if (isStaff(c)) return c.json(await rows);
+    return c.json((await rows.where(eq(reviews.status, 'approved'))).map(reviewForShoppers));
   });
 
   return app;

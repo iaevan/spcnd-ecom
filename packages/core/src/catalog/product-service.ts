@@ -1,6 +1,14 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
-import { Money, type PaginatedResult, type StockStatus } from '@spacendigital/types';
+import {
+  type DefaultAttributeData,
+  Money,
+  type PaginatedResult,
+  type ProductChoices,
+  type ProductOption,
+  type StockStatus,
+  type VariationChoice,
+} from '@spacendigital/types';
 import {
   type AnyColumn,
   type SQL,
@@ -16,7 +24,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
-import type { NewProduct, Product, ProductVariation } from '../entities.js';
+import type { NewProduct, NewProductVariation, Product, ProductVariation } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import {
   filterProductIdBySku,
@@ -45,6 +53,14 @@ import {
 } from '../events.js';
 import type { SettingsService } from '../settings/service.js';
 import { nowIso, slugify } from '../utils.js';
+import {
+  type VariationInput,
+  type VariationPlan,
+  checkOptions,
+  optionsOf,
+  planVariations,
+  withOptions,
+} from './variations.js';
 
 /** Relation ids accepted alongside the row fields on create/update. */
 export interface ProductRelationsInput {
@@ -56,12 +72,25 @@ export interface ProductRelationsInput {
   groupedIds?: number[];
 }
 
+/** A variable product's options and variations, saved with the product in one go. */
+export interface ProductVariationsInput {
+  /**
+   * Replaces the options. There is one variation for every combination after
+   * the save. An empty list makes it a simple product again.
+   */
+  options?: ProductOption[];
+  /** Changes to single variations; the rest stay as they are. */
+  variations?: VariationInput[];
+}
+
 export type CreateProductInput = Omit<NewProduct, 'id' | 'dateCreated' | 'dateModified' | 'slug'> &
   Partial<Pick<NewProduct, 'slug'>> &
-  ProductRelationsInput;
+  ProductRelationsInput &
+  ProductVariationsInput;
 
 export type UpdateProductInput = Partial<Omit<NewProduct, 'id' | 'dateCreated'>> &
-  ProductRelationsInput;
+  ProductRelationsInput &
+  ProductVariationsInput;
 
 export interface ProductListQuery {
   page?: number;
@@ -327,8 +356,9 @@ export class ProductService {
     const slug = await this.uniqueSlug(input.slug ?? slugify(input.name));
     if (input.sku) await this.assertUniqueSku(input.sku);
 
-    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...fields } = input;
-    const { price, onSale } = this.resolveActivePrice({
+    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...rest } = input;
+    const { options, variations, ...fields } = rest;
+    const { price } = this.resolveActivePrice({
       regularPrice: fields.regularPrice ?? null,
       salePrice: fields.salePrice ?? null,
       dateOnSaleFrom: fields.dateOnSaleFrom ?? null,
@@ -341,7 +371,7 @@ export class ProductService {
       dateCreated: now,
       dateModified: now,
     };
-    this.applyStockInvariants(row);
+    await this.applyStock(row);
     await bus.emit(productSaveBefore, row as Product);
 
     const product = await db.transaction(async (tx) => {
@@ -357,8 +387,8 @@ export class ProductService {
         crosssellIds,
         groupedIds,
       });
-      await this.syncMetaLookup(tx, inserted, onSale);
-      return inserted;
+      if (options || variations) return this.saveVariations(tx, inserted, { options, variations });
+      return this.syncTx(tx, inserted.id);
     });
 
     await bus.emit(productCreated, product);
@@ -372,21 +402,20 @@ export class ProductService {
     const existing = await this.get(id);
     await bus.emit(productSaveBefore, existing);
 
-    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...fields } = input;
+    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...rest } = input;
+    const { options, variations, ...fields } = rest;
     if (fields.sku && fields.sku !== existing.sku) await this.assertUniqueSku(fields.sku, id);
     if (fields.slug && fields.slug !== existing.slug) {
       fields.slug = await this.uniqueSlug(fields.slug, id);
     }
 
     const merged = { ...existing, ...fields };
-    const { price, onSale } = this.resolveActivePrice(merged);
+    const { price } = this.resolveActivePrice(merged);
     const patch: Partial<NewProduct> = { ...fields, price, dateModified: nowIso() };
-    this.applyStockInvariants(patch, merged);
+    await this.applyStock(patch, merged);
 
     const updated = await db.transaction(async (tx) => {
       await tx.drizzle.update(s.products).set(patch).where(eq(s.products.id, id));
-      const row = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, id)))[0];
-      if (!row) throw new NotFoundError('Product', id);
       await this.writeRelations(tx, id, {
         categoryIds,
         tagIds,
@@ -394,8 +423,10 @@ export class ProductService {
         crosssellIds,
         groupedIds,
       });
-      await this.syncMetaLookup(tx, row, onSale);
-      return row;
+      if (options || variations) {
+        return this.saveVariations(tx, { ...merged, ...patch }, { options, variations });
+      }
+      return this.syncTx(tx, id);
     });
 
     const updatedProps = Object.keys(fields).filter(
@@ -476,8 +507,7 @@ export class ProductService {
         .update(s.products)
         .set({ stockStatus: row.stockStatus })
         .where(eq(s.products.id, id));
-      await this.syncMetaLookup(tx, row, this.resolveActivePrice(row).onSale);
-      return row;
+      return this.syncTx(tx, id);
     });
 
     await bus.emit(productStockSet, { product: updated, quantity: updated.stockQuantity });
@@ -531,6 +561,34 @@ export class ProductService {
       .orderBy(asc(s.productVariations.sortOrder), asc(s.productVariations.id));
   }
 
+  /** What a shopper can choose on a variable product, for an option picker. */
+  async getChoices(productId: number): Promise<ProductChoices> {
+    const product = await this.get(productId);
+    const shared = product.manageStock ? await this.countedStatus(product) : null;
+    const variations: VariationChoice[] = [];
+    for (const row of await this.getVariations(productId)) {
+      const { price, onSale } = this.resolveActivePrice(row);
+      if (!row.enabled || price === null) continue;
+      const stock = shared && row.manageStock === 'parent' ? shared : row.stockStatus;
+      variations.push({
+        id: row.id,
+        attributes: row.attributes,
+        price,
+        regularPrice: row.regularPrice,
+        onSale,
+        imageId: row.imageId,
+        available: stock !== 'outofstock',
+      });
+    }
+    const defaults = (product.defaultAttributes ?? []) as DefaultAttributeData[];
+    // The owner's choice, or else the first one there is to buy.
+    const first = (variations.find((v) => v.available) ?? variations[0])?.attributes ?? {};
+    const selected = defaults.length
+      ? defaults.map(({ name, option }) => [name, option])
+      : Object.entries(first).filter(([, value]) => value);
+    return { options: optionsOf(product), variations, selected: Object.fromEntries(selected) };
+  }
+
   async createVariation(
     productId: number,
     input: Omit<typeof this.deps.db.schema.productVariations.$inferInsert, 'id' | 'productId'>,
@@ -545,8 +603,10 @@ export class ProductService {
       dateOnSaleFrom: input.dateOnSaleFrom ?? null,
       dateOnSaleTo: input.dateOnSaleTo ?? null,
     });
+    const row = { ...input, price, productId };
+    await this.applyVariationStock(row, row, parent);
     const variation = await db.transaction(async (tx) => {
-      await tx.drizzle.insert(s.productVariations).values({ ...input, price, productId });
+      await tx.drizzle.insert(s.productVariations).values(row);
       const rows = await tx.drizzle
         .select()
         .from(s.productVariations)
@@ -556,7 +616,7 @@ export class ProductService {
       const inserted = rows[0];
       if (!inserted)
         throw new SpcndError('Variation insert failed', 'variation_insert_failed', 500);
-      await this.syncVariableProductTx(tx, parent);
+      await this.syncTx(tx, parent.id);
       return inserted;
     });
     return variation;
@@ -574,18 +634,102 @@ export class ProductService {
     const merged = { ...existing, ...input };
     const { price } = this.resolveActivePrice(merged);
     const parent = await this.get(existing.productId);
+    const patch = { ...input, price };
+    await this.applyVariationStock(patch, merged, parent);
     return db.transaction(async (tx) => {
-      await tx.drizzle
-        .update(s.productVariations)
-        .set({ ...input, price })
-        .where(eq(s.productVariations.id, id));
+      await tx.drizzle.update(s.productVariations).set(patch).where(eq(s.productVariations.id, id));
       const row = (
         await tx.drizzle.select().from(s.productVariations).where(eq(s.productVariations.id, id))
       )[0];
       if (!row) throw new NotFoundError('ProductVariation', id);
-      await this.syncVariableProductTx(tx, parent);
+      await this.syncTx(tx, parent.id);
       return row;
     });
+  }
+
+  /** Bring the variations in line with the options, inside the product's own save. */
+  private async saveVariations(
+    tx: SpcndDb,
+    product: Product,
+    input: ProductVariationsInput,
+  ): Promise<Product> {
+    const s = tx.schema;
+    const d = tx.drizzle;
+    const options = input.options ? checkOptions(input.options) : optionsOf(product);
+    if (options.length === 0 && input.variations?.length) {
+      throw new SpcndError('Add an option before its variations.', 'product_invalid_variation');
+    }
+    const existing = await d
+      .select()
+      .from(s.productVariations)
+      .where(eq(s.productVariations.productId, product.id))
+      .orderBy(asc(s.productVariations.sortOrder), asc(s.productVariations.id));
+
+    const patch: Partial<NewProduct> = { attributes: withOptions(product, options) };
+    if (options.length === 0) {
+      if (product.type === 'variable') patch.type = 'simple';
+      const first = existing[0];
+      if (first && !product.regularPrice) {
+        const { regularPrice, salePrice, dateOnSaleFrom, dateOnSaleTo } = first;
+        Object.assign(patch, { regularPrice, salePrice, dateOnSaleFrom, dateOnSaleTo });
+      }
+      await d.delete(s.productVariations).where(eq(s.productVariations.productId, product.id));
+    } else {
+      // The variations carry the prices from here on.
+      const none = {
+        regularPrice: null,
+        salePrice: null,
+        dateOnSaleFrom: null,
+        dateOnSaleTo: null,
+      };
+      Object.assign(patch, { type: 'variable', ...none });
+      const values = new Map(options.map((o) => [o.name, o.values]));
+      patch.defaultAttributes = (product.defaultAttributes ?? []).filter((choice) => {
+        const { name, option } = choice as DefaultAttributeData;
+        return values.get(name)?.includes(option);
+      });
+      const plan = planVariations(product, options, existing, input.variations ?? []);
+      await this.writeVariations(tx, product, plan);
+    }
+
+    patch.price = this.resolveActivePrice({ ...product, ...patch }).price;
+    await d.update(s.products).set(patch).where(eq(s.products.id, product.id));
+    return this.syncTx(tx, product.id);
+  }
+
+  private async writeVariations(
+    tx: SpcndDb,
+    product: Product,
+    { write, remove }: VariationPlan,
+  ): Promise<void> {
+    const s = tx.schema;
+    const d = tx.drizzle;
+    const t = s.productVariations;
+    if (remove.length > 0) {
+      const ids = remove.map((row) => row.id);
+      await d.delete(t).where(inArray(t.id, ids));
+    }
+
+    const moved = write.filter((w) => w.fields.sku && w.fields.sku !== w.existing?.sku);
+    // Let go of the old SKUs first, so that two variations can swap theirs.
+    for (const { existing } of moved) {
+      if (existing?.sku) await d.update(t).set({ sku: null }).where(eq(t.id, existing.id));
+    }
+    const wanted = new Set<string>();
+    for (const { existing, fields } of write) {
+      const sku = fields.sku === undefined ? existing?.sku : fields.sku;
+      if (sku && wanted.has(sku)) throw skuTaken(sku);
+      if (sku) wanted.add(sku);
+    }
+    for (const { fields } of moved) await this.assertUniqueSku(fields.sku as string);
+
+    for (const { existing, fields } of write) {
+      const merged = { ...existing, ...fields } as ProductVariation;
+      const row = { ...fields, price: this.resolveActivePrice(merged).price };
+      await this.applyVariationStock(row, merged, product);
+      if (existing) await d.update(t).set(row).where(eq(t.id, existing.id));
+      else await d.insert(t).values({ ...row, productId: product.id });
+    }
   }
 
   async deleteVariation(id: number): Promise<void> {
@@ -595,7 +739,7 @@ export class ProductService {
     const parent = await this.get(variation.productId);
     await db.transaction(async (tx) => {
       await tx.drizzle.delete(s.productVariations).where(eq(s.productVariations.id, id));
-      await this.syncVariableProductTx(tx, parent);
+      await this.syncTx(tx, parent.id);
     });
   }
 
@@ -627,7 +771,7 @@ export class ProductService {
         .update(s.productVariations)
         .set({ stockStatus })
         .where(eq(s.productVariations.id, variationId));
-      await this.syncVariableProductTx(tx, parent);
+      await this.syncTx(tx, parent.id);
       return { ...changed, stockStatus };
     });
     await bus.emit(variationStockSet, { variation: updated, quantity: updated.stockQuantity });
@@ -643,20 +787,26 @@ export class ProductService {
   async syncVariableProduct(productId: number): Promise<Product> {
     const { db, bus } = this.deps;
     const parent = await this.get(productId);
-    const synced = await db.transaction(async (tx) => this.syncVariableProductTx(tx, parent));
+    const synced = await db.transaction(async (tx) => this.syncTx(tx, parent.id));
     await bus.emit(variableProductSync, { product: synced });
     return synced;
   }
 
-  private async syncVariableProductTx(tx: SpcndDb, parent: Product): Promise<Product> {
+  /**
+   * After any write: bring the lookup row up to date and, for a variable
+   * product, the price span and stock that its variations add up to.
+   */
+  private async syncTx(tx: SpcndDb, productId: number): Promise<Product> {
     const s = tx.schema;
+    const read = async () => {
+      const rows = await tx.drizzle.select().from(s.products).where(eq(s.products.id, productId));
+      if (!rows[0]) throw new NotFoundError('Product', productId);
+      return rows[0];
+    };
+    const parent = await read();
     if (parent.type !== 'variable') {
-      const row = (
-        await tx.drizzle.select().from(s.products).where(eq(s.products.id, parent.id))
-      )[0];
-      if (!row) throw new NotFoundError('Product', parent.id);
-      await this.syncMetaLookup(tx, row, this.resolveActivePrice(row).onSale);
-      return row;
+      await this.syncMetaLookup(tx, parent, this.resolveActivePrice(parent).onSale);
+      return parent;
     }
     const variations = await tx.drizzle
       .select()
@@ -665,10 +815,11 @@ export class ProductService {
         and(eq(s.productVariations.productId, parent.id), eq(s.productVariations.enabled, true)),
       );
 
+    const shared = parent.manageStock ? await this.countedStatus(parent) : null;
     let min: Money | null = null;
     let max: Money | null = null;
     let anyOnSale = false;
-    let anyInStock = false;
+    const statuses = new Set<StockStatus>();
     for (const v of variations) {
       const { price, onSale } = this.resolveActivePrice(v);
       if (price !== null) {
@@ -677,10 +828,16 @@ export class ProductService {
         if (max === null || m.gt(max)) max = m;
       }
       anyOnSale ||= onSale;
-      anyInStock ||= v.stockStatus !== 'outofstock';
+      statuses.add(shared && v.manageStock === 'parent' ? shared : v.stockStatus);
     }
     const stockStatus: StockStatus =
-      variations.length === 0 ? parent.stockStatus : anyInStock ? 'instock' : 'outofstock';
+      variations.length === 0
+        ? parent.stockStatus
+        : statuses.has('instock')
+          ? 'instock'
+          : statuses.has('onbackorder')
+            ? 'onbackorder'
+            : 'outofstock';
 
     await tx.drizzle
       .update(s.products)
@@ -690,8 +847,7 @@ export class ProductService {
         dateModified: nowIso(),
       })
       .where(eq(s.products.id, parent.id));
-    const row = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, parent.id)))[0];
-    if (!row) throw new NotFoundError('Product', parent.id);
+    const row = await read();
     await this.syncMetaLookup(tx, row, anyOnSale, {
       minPrice: min?.toDbString() ?? null,
       maxPrice: max?.toDbString() ?? null,
@@ -792,16 +948,37 @@ export class ProductService {
   // --- Internals -----------------------------------------------------------
 
   /**
-   * WC `validate_props`: without stock management the quantity is cleared;
-   * with it, an explicit status wins only until the next quantity change.
+   * WC `validate_props`: a product that counts its stock gets its status from
+   * the count, and one that doesn't has no count.
    */
-  private applyStockInvariants(
+  private async applyStock(
     patch: Partial<NewProduct>,
     merged: Partial<NewProduct> = patch,
-  ): void {
-    if (merged.manageStock === false || merged.manageStock === undefined) {
-      if ('manageStock' in patch || 'stockQuantity' in patch) patch.stockQuantity = null;
-    }
+  ): Promise<void> {
+    if (!changesStock(patch)) return;
+    if (merged.manageStock) patch.stockStatus = await this.countedStatus(merged);
+    else patch.stockQuantity = null;
+  }
+
+  private async applyVariationStock(
+    patch: Partial<NewProductVariation>,
+    merged: Partial<NewProductVariation>,
+    parent: Product,
+  ): Promise<void> {
+    if (merged.manageStock !== 'yes' || !changesStock(patch)) return;
+    const backorders = merged.backorders ?? parent.backorders;
+    patch.stockStatus = await this.countedStatus({ ...merged, backorders });
+  }
+
+  private async countedStatus(row: {
+    stockQuantity?: number | null;
+    backorders?: string;
+  }): Promise<StockStatus> {
+    return deriveStockStatus(
+      row.stockQuantity ?? null,
+      row.backorders ?? 'no',
+      await this.deps.settings.getInt('notify_no_stock_amount'),
+    );
   }
 
   private async uniqueSlug(base: string, excludeId?: number): Promise<string> {
@@ -841,7 +1018,7 @@ export class ProductService {
       .from(s.productVariations)
       .where(and(...variationConds));
     if (inProducts.length > 0 || inVariations.length > 0) {
-      throw new SpcndError(`SKU "${sku}" is already in use`, 'product_invalid_sku');
+      throw skuTaken(sku);
     }
   }
 
@@ -929,6 +1106,15 @@ export class ProductService {
       await tx.drizzle.insert(s.productMetaLookup).values({ productId: product.id, ...values });
     }
   }
+}
+
+/** A save that leaves the stock alone mustn't undo a sale made at the same moment. */
+function changesStock(patch: object): boolean {
+  return ['manageStock', 'stockQuantity', 'stockStatus', 'backorders'].some((key) => key in patch);
+}
+
+function skuTaken(sku: string): SpcndError {
+  return new SpcndError(`SKU "${sku}" is already in use`, 'product_invalid_sku');
 }
 
 /** The row that tracks stock for something being bought. */
