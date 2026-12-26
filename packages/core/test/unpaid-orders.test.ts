@@ -41,7 +41,7 @@ describe('orders nobody paid for', () => {
     later(2);
     await runJob();
     expect(await statusOf(id)).toBe('cancelled');
-    const notes = (await core.orders.getNotes(id)).map((note) => note.content);
+    const notes = (await core.orders.getNotes(id)).map(({ note }) => note);
     expect(notes.join()).toContain('Nobody paid for it in time');
   });
 
