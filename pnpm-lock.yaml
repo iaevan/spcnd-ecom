@@ -160,6 +160,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261223.1
         version: 5.20261223.1
+      '@spacendigital/marketing':
+        specifier: workspace:*
+        version: link:../../marketing
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.8
@@ -437,6 +440,37 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/marketing:
+    dependencies:
+      '@spacendigital/api':
+        specifier: workspace:*
+        version: link:../api
+      '@spacendigital/core':
+        specifier: workspace:*
+        version: link:../core
+      '@spacendigital/db':
+        specifier: workspace:*
+        version: link:../db
+      '@spacendigital/plugin-system':
+        specifier: workspace:*
+        version: link:../plugin-system
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@cloudflare/workers-types@5.20261223.1)(@types/better-sqlite3@7.6.13)(@types/pg@8.23.1)(better-sqlite3@13.2.0)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1)
+      hono:
+        specifier: ^4.13.28
+        version: 4.13.28
+    devDependencies:
+      spcnd-ecom:
+        specifier: workspace:*
+        version: link:../spcnd-ecom
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/payments:
     dependencies:
       '@spacendigital/core':
@@ -664,6 +698,9 @@ importers:
       '@spacendigital/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@spacendigital/marketing':
+        specifier: workspace:*
+        version: link:../../packages/marketing
       '@spacendigital/payments':
         specifier: workspace:*
         version: link:../../packages/payments

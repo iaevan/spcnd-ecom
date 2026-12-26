@@ -10,6 +10,7 @@
     "@spacendigital/analytics": "workspace:*",
     "@spacendigital/compat-wc": "workspace:*",
     "@spacendigital/db": "workspace:*",
+    "@spacendigital/marketing": "workspace:*",
     "@spacendigital/payments": "workspace:*",
     "@spacendigital/plugin-system": "workspace:*",
     "spcnd-ecom": "workspace:*",

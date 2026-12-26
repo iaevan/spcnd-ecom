@@ -174,6 +174,22 @@ describe('the shop', () => {
     await expect.poll(delivered).toEqual(['https://example.com/hook']);
   });
 
+  it('signs people up for the email list, and sends the email right after the response', async () => {
+    internet.mails.length = 0;
+    const shop = newShop();
+    const email = 'ada@example.com';
+    const answer = await send(shop, '/api/store/marketing/signups', { email });
+    expect(answer.status).toBe(200);
+    await expect.poll(() => internet.mails.map((mail) => mail.to)).toEqual([email]);
+    const link = /confirm\?t=[\w-]+/.exec(internet.mails[0]?.html ?? '')?.[0];
+    await evictDurableObject(shop);
+    expect((await send(shop, `/api/store/marketing/${link}`, {})).text).toContain('on the list');
+    const people = await inside(shop, ({ core }) =>
+      core.db.queryRaw('SELECT email, status FROM marketing_contacts'),
+    );
+    expect(people).toEqual([{ email, status: 'subscribed' }]);
+  });
+
   it('runs its scheduled jobs', async () => {
     expect(await newShop().runJobs()).toContain('sessions.cleanup');
   });

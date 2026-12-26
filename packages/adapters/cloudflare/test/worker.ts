@@ -1,10 +1,12 @@
-import { StripeGateway, defineSpcndPlugin } from 'spcnd-ecom';
+import { MarketingPlugin } from '@spacendigital/marketing';
+import { type EmailMessage, StripeGateway, defineSpcndPlugin } from 'spcnd-ecom';
 import { type ShopBindings, SpcndShop, shopWorker } from '../src/index.js';
 
 /** Stands in for the internet: Stripe takes every charge, anything else answers 200. */
 export const internet = {
   status: 'succeeded',
   requests: [] as { url: string; body: string }[],
+  mails: [] as EmailMessage[],
   fetch: (async (url: string, init: RequestInit = {}) => {
     const body = String(init.body ?? '');
     internet.requests.push({ url, body });
@@ -40,13 +42,14 @@ export class Shop extends SpcndShop<ShopBindings> {
   configure() {
     return {
       secret: 'cloudflare-test-secret',
-      plugins: [notes],
+      plugins: [notes, MarketingPlugin],
       seed: {
         settings: { boolean: { calc_taxes: false } },
         users: [{ email: 'owner@example.com', password: 'owner-password', role: 'admin' }],
       },
       logger: { log: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet },
       email: { send: async () => {} },
+      marketingEmail: { send: async (mail: EmailMessage) => void internet.mails.push(mail) },
       webhooks: { fetch: internet.fetch },
       payments: {
         gateways: [
