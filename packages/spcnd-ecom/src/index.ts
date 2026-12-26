@@ -1,5 +1,5 @@
 /**
- * spcnd-ecom — WooCommerce for the JavaScript world.
+ * spcnd-ecom — a free and open source commerce engine for JavaScript.
  *
  * One install re-exporting the public surfaces of the sub-packages. Power users
  * can depend on `@spacendigital/*` packages directly. Node-only helpers (admin

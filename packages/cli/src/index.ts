@@ -9,7 +9,7 @@ export { dbCommand } from './db-commands.js';
 export { adminCommand } from './admin-command.js';
 export { parseArgs, dbConfigFor, resolveDbUrl, readEnvFile } from './util.js';
 
-const HELP = `spcnd-ecom — WooCommerce for the JavaScript world
+const HELP = `spcnd-ecom — A free and open source commerce engine for JavaScript
 
 Usage:
   spcnd-ecom init                     interactive setup (config, .env, scripts, database)
