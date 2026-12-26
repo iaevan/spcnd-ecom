@@ -91,6 +91,9 @@ its `dev` script builds the workspace packages first).
 Postgres and MySQL integration runs need `SPCND_TEST_PG_URL` / `SPCND_TEST_MYSQL_URL`
 pointing at a server where the user may create databases. Each test makes its own and drops it.
 
+GitHub builds every pull request from a clean copy and runs all of this, on all three databases.
+The Playwright tests are a check of their own (`.github/workflows/ci.yml`).
+
 Docs: `docs/AGENTS.md` is the spec, `docs/DECISIONS.md` records where the build departs from
 it, and `docs/RESUME.md` holds the build state. The `docs/woocommerce-*.md` reports are the
 behavioural reference.
