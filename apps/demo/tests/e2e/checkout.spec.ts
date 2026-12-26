@@ -29,9 +29,9 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   await page.locator('input[name="city"]').fill('San Francisco');
   await page.locator('input[name="postcode"]').fill('94103');
   await page.getByTestId('billing-email').fill('ada@example.com');
-  // What it comes to is there before the order is: 22.50 + 1.63 tax + 5.00 shipping.
+  // What it comes to is there before the order is: 22.50 + 5.00 shipping, and 7.25% tax on both.
   await expect(page.getByTestId('checkout-shipping')).toContainText('Flat rate');
-  await expect(page.getByTestId('checkout-total')).toHaveText('$29.13');
+  await expect(page.getByTestId('checkout-total')).toHaveText('$29.49');
   await page.getByTestId('place-order').click();
 
   // Thank-you page with the order number.
@@ -60,7 +60,7 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   };
   expect(order.status).toBe('processing');
   expect(Number(order.discountTotal)).toBeCloseTo(2.5, 2);
-  expect(Number(order.total)).toBeCloseTo(29.13, 2);
+  expect(Number(order.total)).toBeCloseTo(29.49, 2);
   expect(order.items.some((i) => i.type === 'coupon' && i.name === 'welcome10')).toBeTruthy();
 
   // Analytics + reports picked it up.
