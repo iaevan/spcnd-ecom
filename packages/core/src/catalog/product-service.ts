@@ -25,7 +25,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { NewProduct, NewProductVariation, Product, ProductVariation } from '../entities.js';
-import { NotFoundError, SpcndError } from '../errors.js';
+import { InvalidFieldError, NotFoundError, SpcndError } from '../errors.js';
 import {
   filterProductIdBySku,
   filterProductIsInStock,
@@ -54,6 +54,16 @@ import {
 import type { SettingsService } from '../settings/service.js';
 import { nowIso, slugify } from '../utils.js';
 import {
+  type ExtraField,
+  type ProductDetails,
+  type ProductSummary,
+  loadDetails,
+  summarize,
+  writeExtraFields,
+  writeSeo,
+} from './product-details.js';
+import { tagIdsByName } from './taxonomy-service.js';
+import {
   type VariationInput,
   type VariationPlan,
   checkOptions,
@@ -62,14 +72,20 @@ import {
   withOptions,
 } from './variations.js';
 
-/** Relation ids accepted alongside the row fields on create/update. */
+/** What is saved beside the row fields on create/update. A list replaces the one before it. */
 export interface ProductRelationsInput {
   categoryIds?: number[];
   tagIds?: number[];
+  /** Tags by name instead of by id. One that doesn't exist yet is made. */
+  tagNames?: string[];
   upsellIds?: number[];
   crosssellIds?: number[];
   /** For `grouped` products: the member product ids in display order. */
   groupedIds?: number[];
+  /** What search engines show; empty for the product's own name and words. */
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  extraFields?: ExtraField[];
 }
 
 /** A variable product's options and variations, saved with the product in one go. */
@@ -95,7 +111,10 @@ export type UpdateProductInput = Partial<Omit<NewProduct, 'id' | 'dateCreated'>>
 export interface ProductListQuery {
   page?: number;
   perPage?: number;
+  /** `any` is everything but the trash. */
   status?: Product['status'] | 'any';
+  /** Only what a shopper should find there, going by each product's visibility. */
+  shownIn?: 'catalog' | 'search';
   type?: Product['type'];
   featured?: boolean;
   categoryId?: number;
@@ -196,7 +215,14 @@ export class ProductService {
     const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
 
     const conds = [];
-    if (query.status !== 'any') conds.push(eq(s.products.status, query.status ?? 'publish'));
+    if (query.status === 'any') conds.push(ne(s.products.status, 'trash'));
+    else conds.push(eq(s.products.status, query.status ?? 'publish'));
+    if (query.shownIn) {
+      conds.push(inArray(s.products.catalogVisibility, ['visible', query.shownIn]));
+      if (await this.deps.settings.getBool('hide_out_of_stock_items')) {
+        conds.push(ne(s.products.stockStatus, 'outofstock'));
+      }
+    }
     if (query.type) conds.push(eq(s.products.type, query.type));
     if (query.featured !== undefined) conds.push(eq(s.products.featured, query.featured));
     if (query.include?.length) conds.push(inArray(s.products.id, query.include));
@@ -275,6 +301,34 @@ export class ProductService {
       page,
       perPage,
     };
+  }
+
+  /** Adds the cover and the categories to products from a list. */
+  async summarize(products: Product[]): Promise<ProductSummary[]> {
+    return summarize(this.deps.db, products);
+  }
+
+  /** Everything that is saved with a product, apart from its variations. */
+  async getDetails(product: Product): Promise<ProductDetails> {
+    return {
+      ...(await loadDetails(this.deps.db, product)),
+      upsellIds: await this.getUpsellIds(product.id),
+      crosssellIds: await this.getCrosssellIds(product.id),
+      groupedIds: await this.getGroupedIds(product.id),
+    };
+  }
+
+  /** The ones of these that are published, in the same order. */
+  async onlyPublished(ids: number[]): Promise<number[]> {
+    if (ids.length === 0) return [];
+    const { drizzle, schema } = this.deps.db;
+    const { products: t } = schema;
+    const rows = await drizzle
+      .select({ id: t.id })
+      .from(t)
+      .where(and(inArray(t.id, ids), eq(t.status, 'publish')));
+    const published = new Set(rows.map((row) => row.id));
+    return ids.filter((id) => published.has(id));
   }
 
   // --- Price resolution ----------------------------------------------------
@@ -356,8 +410,9 @@ export class ProductService {
     const slug = await this.uniqueSlug(input.slug ?? slugify(input.name));
     if (input.sku) await this.assertUniqueSku(input.sku);
 
-    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...rest } = input;
-    const { options, variations, ...fields } = rest;
+    const { beside, options, variations, fields } = split(input);
+    checkSalePrice(fields, fields);
+    await this.checkLinks(fields);
     const { price } = this.resolveActivePrice({
       regularPrice: fields.regularPrice ?? null,
       salePrice: fields.salePrice ?? null,
@@ -380,13 +435,7 @@ export class ProductService {
         await tx.drizzle.select().from(s.products).where(eq(s.products.slug, slug))
       )[0];
       if (!inserted) throw new SpcndError('Product insert failed', 'product_insert_failed', 500);
-      await this.writeRelations(tx, inserted.id, {
-        categoryIds,
-        tagIds,
-        upsellIds,
-        crosssellIds,
-        groupedIds,
-      });
+      await this.writeRelations(tx, inserted.id, beside);
       if (options || variations) return this.saveVariations(tx, inserted, { options, variations });
       return this.syncTx(tx, inserted.id);
     });
@@ -402,27 +451,22 @@ export class ProductService {
     const existing = await this.get(id);
     await bus.emit(productSaveBefore, existing);
 
-    const { categoryIds, tagIds, upsellIds, crosssellIds, groupedIds, ...rest } = input;
-    const { options, variations, ...fields } = rest;
+    const { beside, options, variations, fields } = split(input);
     if (fields.sku && fields.sku !== existing.sku) await this.assertUniqueSku(fields.sku, id);
     if (fields.slug && fields.slug !== existing.slug) {
       fields.slug = await this.uniqueSlug(fields.slug, id);
     }
 
     const merged = { ...existing, ...fields };
+    checkSalePrice(fields, merged);
+    await this.checkLinks(fields);
     const { price } = this.resolveActivePrice(merged);
     const patch: Partial<NewProduct> = { ...fields, price, dateModified: nowIso() };
     await this.applyStock(patch, merged);
 
     const updated = await db.transaction(async (tx) => {
       await tx.drizzle.update(s.products).set(patch).where(eq(s.products.id, id));
-      await this.writeRelations(tx, id, {
-        categoryIds,
-        tagIds,
-        upsellIds,
-        crosssellIds,
-        groupedIds,
-      });
+      await this.writeRelations(tx, id, beside);
       if (options || variations) {
         return this.saveVariations(tx, { ...merged, ...patch }, { options, variations });
       }
@@ -597,6 +641,8 @@ export class ProductService {
     const s = db.schema;
     const parent = await this.get(productId);
     if (input.sku) await this.assertUniqueSku(input.sku);
+    checkSalePrice(input, input);
+    await this.checkLinks(input);
     const { price } = this.resolveActivePrice({
       regularPrice: input.regularPrice ?? null,
       salePrice: input.salePrice ?? null,
@@ -632,6 +678,8 @@ export class ProductService {
     if (input.sku && input.sku !== existing.sku)
       await this.assertUniqueSku(input.sku, undefined, id);
     const merged = { ...existing, ...input };
+    checkSalePrice(input, merged);
+    await this.checkLinks(input);
     const { price } = this.resolveActivePrice(merged);
     const parent = await this.get(existing.productId);
     const patch = { ...input, price };
@@ -725,6 +773,8 @@ export class ProductService {
 
     for (const { existing, fields } of write) {
       const merged = { ...existing, ...fields } as ProductVariation;
+      checkSalePrice(fields, merged);
+      if (fields.imageId !== existing?.imageId) await this.checkLinks(fields);
       const row = { ...fields, price: this.resolveActivePrice(merged).price };
       await this.applyVariationStock(row, merged, product);
       if (existing) await d.update(t).set(row).where(eq(t.id, existing.id));
@@ -863,7 +913,8 @@ export class ProductService {
     const rows = await db.drizzle
       .select({ id: s.productUpsellMap.upsellId })
       .from(s.productUpsellMap)
-      .where(eq(s.productUpsellMap.productId, productId));
+      .where(eq(s.productUpsellMap.productId, productId))
+      .orderBy(asc(s.productUpsellMap.upsellId));
     return rows.map((r) => r.id);
   }
 
@@ -873,7 +924,8 @@ export class ProductService {
     const rows = await db.drizzle
       .select({ id: s.productCrosssellMap.crosssellId })
       .from(s.productCrosssellMap)
-      .where(eq(s.productCrosssellMap.productId, productId));
+      .where(eq(s.productCrosssellMap.productId, productId))
+      .orderBy(asc(s.productCrosssellMap.crosssellId));
     return rows.map((r) => r.id);
   }
 
@@ -1025,42 +1077,74 @@ export class ProductService {
   private async writeRelations(
     tx: SpcndDb,
     productId: number,
-    relations: ProductRelationsInput,
+    beside: ProductRelationsInput,
   ): Promise<void> {
     const s = tx.schema;
     const d = tx.drizzle;
-    if (relations.categoryIds) {
+    /** Each id once, never the product itself, and an error for one that isn't there. */
+    const checked = async (field: keyof ProductRelationsInput, table: { id: AnyColumn }) => {
+      const wanted = beside[field] as number[] | undefined;
+      if (!wanted) return undefined;
+      const ids = [...new Set(wanted)].filter((id) => table !== s.products || id !== productId);
+      await checkExist(tx, field, table, ids);
+      return ids;
+    };
+    const categoryIds = await checked('categoryIds', s.productCategories);
+    if (categoryIds) {
       await d.delete(s.productCategoryMap).where(eq(s.productCategoryMap.productId, productId));
-      for (const categoryId of relations.categoryIds) {
+      for (const categoryId of categoryIds) {
         await d.insert(s.productCategoryMap).values({ productId, categoryId });
       }
     }
-    if (relations.tagIds) {
+    const tagIds = beside.tagNames
+      ? await tagIdsByName(tx, beside.tagNames)
+      : await checked('tagIds', s.productTags);
+    if (tagIds) {
       await d.delete(s.productTagMap).where(eq(s.productTagMap.productId, productId));
-      for (const tagId of relations.tagIds) {
+      for (const tagId of tagIds) {
         await d.insert(s.productTagMap).values({ productId, tagId });
       }
     }
-    if (relations.upsellIds) {
+    const upsellIds = await checked('upsellIds', s.products);
+    if (upsellIds) {
       await d.delete(s.productUpsellMap).where(eq(s.productUpsellMap.productId, productId));
-      for (const upsellId of relations.upsellIds) {
+      for (const upsellId of upsellIds) {
         await d.insert(s.productUpsellMap).values({ productId, upsellId });
       }
     }
-    if (relations.crosssellIds) {
+    const crosssellIds = await checked('crosssellIds', s.products);
+    if (crosssellIds) {
       await d.delete(s.productCrosssellMap).where(eq(s.productCrosssellMap.productId, productId));
-      for (const crosssellId of relations.crosssellIds) {
+      for (const crosssellId of crosssellIds) {
         await d.insert(s.productCrosssellMap).values({ productId, crosssellId });
       }
     }
-    if (relations.groupedIds) {
+    const groupedIds = await checked('groupedIds', s.products);
+    if (groupedIds) {
       await d.delete(s.productGroupedMap).where(eq(s.productGroupedMap.groupId, productId));
       let sortOrder = 0;
-      for (const memberId of relations.groupedIds) {
+      for (const memberId of groupedIds) {
         await d
           .insert(s.productGroupedMap)
           .values({ groupId: productId, productId: memberId, sortOrder: sortOrder++ });
       }
+    }
+    await writeSeo(tx, productId, beside);
+    if (beside.extraFields) await writeExtraFields(tx, productId, beside.extraFields);
+  }
+
+  /** The pictures and the shipping class on the row itself. */
+  private async checkLinks(
+    fields: Partial<Pick<NewProduct, 'imageId' | 'galleryImageIds' | 'shippingClassId'>>,
+  ): Promise<void> {
+    const { db } = this.deps;
+    const { media, shippingClasses } = db.schema;
+    if (fields.imageId) await checkExist(db, 'imageId', media, [fields.imageId]);
+    if (fields.galleryImageIds) {
+      await checkExist(db, 'galleryImageIds', media, fields.galleryImageIds);
+    }
+    if (fields.shippingClassId) {
+      await checkExist(db, 'shippingClassId', shippingClasses, [fields.shippingClassId]);
     }
   }
 
@@ -1109,6 +1193,64 @@ export class ProductService {
 }
 
 /** A save that leaves the stock alone mustn't undo a sale made at the same moment. */
+/** The product's own fields apart from what is saved beside them. */
+function split<T extends UpdateProductInput>(input: T) {
+  const {
+    categoryIds,
+    tagIds,
+    tagNames,
+    upsellIds,
+    crosssellIds,
+    groupedIds,
+    seoTitle,
+    seoDescription,
+    extraFields,
+    options,
+    variations,
+    ...fields
+  } = input;
+  const beside: ProductRelationsInput = {
+    categoryIds,
+    tagIds,
+    tagNames,
+    upsellIds,
+    crosssellIds,
+    groupedIds,
+    seoTitle,
+    seoDescription,
+    extraFields,
+  };
+  return { beside, options, variations, fields };
+}
+
+/** A sale price has to be lower than the price, looked at when either one changes. */
+function checkSalePrice(
+  changed: { regularPrice?: string | null; salePrice?: string | null },
+  merged: { regularPrice?: string | null; salePrice?: string | null },
+): void {
+  if (changed.regularPrice === undefined && changed.salePrice === undefined) return;
+  const { regularPrice, salePrice } = merged;
+  if (!salePrice || !regularPrice) return;
+  if (Money.fromDecimal(salePrice).lt(Money.fromDecimal(regularPrice))) return;
+  throw new InvalidFieldError('salePrice', '"salePrice" has to be lower than the price.');
+}
+
+async function checkExist(
+  db: SpcndDb,
+  field: string,
+  table: { id: AnyColumn },
+  ids: number[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  // Every table has an id column, and that is all this reads.
+  const t = table as unknown as typeof db.schema.media;
+  const rows = await db.drizzle.select({ id: t.id }).from(t).where(inArray(t.id, ids));
+  const missing = ids.find((id) => !rows.some((row) => row.id === id));
+  if (missing !== undefined) {
+    throw new InvalidFieldError(field, `"${field}" has ${missing}, which doesn't exist.`);
+  }
+}
+
 function changesStock(patch: object): boolean {
   return ['manageStock', 'stockQuantity', 'stockStatus', 'backorders'].some((key) => key in patch);
 }

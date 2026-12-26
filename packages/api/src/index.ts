@@ -14,7 +14,9 @@ import { type ApiEnv, createRouter, devTrustAllAuth, errorHandler } from './shar
 import { type StorefrontOptions, storefrontRoutes } from './storefront.js';
 import { catalogRoutes } from './v1/catalog.js';
 import { orderRoutes } from './v1/orders.js';
+import { reviewRoutes } from './v1/reviews.js';
 import { storeAdminRoutes } from './v1/store-admin.js';
+import { taxonomyRoutes } from './v1/taxonomies.js';
 import { createRestV3, ctxFor } from './v3.js';
 
 export { createRestV3 } from './v3.js';
@@ -83,6 +85,8 @@ export function createRestV1(options: { devTrustAll?: boolean; throttle?: LoginT
   app.route('/api-keys', apiKeyRoutes());
   app.use('*', options.devTrustAll ? devTrustAllAuth() : requireStaff({ isPublic: isPublicV1 }));
   app.route('/', catalogRoutes());
+  app.route('/', taxonomyRoutes());
+  app.route('/', reviewRoutes());
   app.route('/', orderRoutes());
   app.route('/', storeAdminRoutes());
   return app;

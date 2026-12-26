@@ -1,5 +1,5 @@
 import type { SpcndCore } from '@spacendigital/core';
-import { SpcndError } from '@spacendigital/core';
+import { InvalidFieldError, SpcndError } from '@spacendigital/core';
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
 
@@ -32,7 +32,8 @@ export function devTrustAllAuth() {
 export function errorHandler(core?: SpcndCore) {
   return (err: Error, c: Context) => {
     if (err instanceof SpcndError) {
-      return c.json({ code: err.code, message: err.message }, err.status as 400);
+      const field = err instanceof InvalidFieldError ? { field: err.field } : {};
+      return c.json({ code: err.code, message: err.message, ...field }, err.status as 400);
     }
     if (err instanceof SyntaxError) {
       return c.json({ code: 'invalid_json', message: 'Invalid JSON body.' }, 400);

@@ -114,6 +114,16 @@ export class DbReviewsService implements ReviewsService {
     await bus.emit(reviewUpdated, updated);
   }
 
+  async delete(reviewId: number): Promise<void> {
+    const { reviews } = this.deps.db.schema;
+    await this.deps.db.transaction(async (tx) => {
+      const review = (await tx.drizzle.select().from(reviews).where(eq(reviews.id, reviewId)))[0];
+      if (!review) throw new NotFoundError('Review', reviewId);
+      await tx.drizzle.delete(reviews).where(eq(reviews.id, reviewId));
+      await this.syncRatingTx(tx, review.productId);
+    });
+  }
+
   async syncProductRating(productId: number): Promise<void> {
     await this.deps.db.transaction(async (tx) => this.syncRatingTx(tx, productId));
   }
