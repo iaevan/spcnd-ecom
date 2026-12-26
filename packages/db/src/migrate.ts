@@ -26,10 +26,13 @@ export function defaultMigrationsDir(dialect: string): string {
   return fileURLToPath(new URL(`../migrations/${dialect}`, import.meta.url));
 }
 
-/** drizzle-kit emits `--> statement-breakpoint` markers; MySQL can't parse them as comments. */
+/**
+ * drizzle-kit emits `--> statement-breakpoint` markers, on a line of their own or
+ * after a statement; MySQL can't parse them as comments.
+ */
 function splitStatements(script: string): string[] {
   return script
-    .split(/^\s*-->\s*statement-breakpoint\s*$/m)
+    .split(/-->\s*statement-breakpoint/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }

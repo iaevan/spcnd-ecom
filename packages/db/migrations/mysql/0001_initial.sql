@@ -18,7 +18,7 @@ CREATE TABLE `api_keys` (
 	`description` varchar(200),
 	`permissions` varchar(10) NOT NULL,
 	`consumer_key` varchar(64) NOT NULL,
-	`consumer_secret` varchar(43) NOT NULL,
+	`consumer_secret` varchar(64) NOT NULL,
 	`truncated_key` varchar(7) NOT NULL,
 	`last_access` datetime(3),
 	CONSTRAINT `api_keys_id` PRIMARY KEY(`id`),
@@ -48,7 +48,7 @@ CREATE TABLE `auth_sessions` (
 --> statement-breakpoint
 CREATE TABLE `category_lookup` (
 	`category_id` bigint NOT NULL,
-	`category_tree` text NOT NULL,
+	`category_tree` text NOT NULL DEFAULT (''),
 	`count` int NOT NULL DEFAULT 0,
 	CONSTRAINT `category_lookup_category_id` PRIMARY KEY(`category_id`)
 );
@@ -69,7 +69,7 @@ CREATE TABLE `coupons` (
 	`code` varchar(200) NOT NULL,
 	`amount` decimal(19,4) NOT NULL DEFAULT '0.0000',
 	`status` varchar(20) NOT NULL DEFAULT 'publish',
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	`discount_type` varchar(30) NOT NULL DEFAULT 'fixed_cart',
 	`date_expires` datetime(3),
 	`usage_count` int NOT NULL DEFAULT 0,
@@ -81,11 +81,11 @@ CREATE TABLE `coupons` (
 	`exclude_sale_items` boolean NOT NULL DEFAULT false,
 	`minimum_amount` decimal(19,4),
 	`maximum_amount` decimal(19,4),
-	`email_restrictions` json NOT NULL,
-	`product_ids` json NOT NULL,
-	`excluded_product_ids` json NOT NULL,
-	`product_categories` json NOT NULL,
-	`excluded_product_categories` json NOT NULL,
+	`email_restrictions` json NOT NULL DEFAULT ('[]'),
+	`product_ids` json NOT NULL DEFAULT ('[]'),
+	`excluded_product_ids` json NOT NULL DEFAULT ('[]'),
+	`product_categories` json NOT NULL DEFAULT ('[]'),
+	`excluded_product_categories` json NOT NULL DEFAULT ('[]'),
 	`date_created` datetime(3) NOT NULL,
 	`date_modified` datetime(3) NOT NULL,
 	CONSTRAINT `coupons_id` PRIMARY KEY(`id`),
@@ -285,7 +285,7 @@ CREATE TABLE `order_refunds` (
 	`reason` text,
 	`refunded_by` bigint,
 	`refunded_payment` boolean NOT NULL DEFAULT false,
-	`line_items` json NOT NULL,
+	`line_items` json NOT NULL DEFAULT ('[]'),
 	`date_created` datetime(3) NOT NULL,
 	CONSTRAINT `order_refunds_id` PRIMARY KEY(`id`)
 );
@@ -396,7 +396,7 @@ CREATE TABLE `product_attribute_terms` (
 	`attribute_id` bigint NOT NULL,
 	`name` varchar(200) NOT NULL,
 	`slug` varchar(200) NOT NULL,
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	`sort_order` int NOT NULL DEFAULT 0,
 	`count` int NOT NULL DEFAULT 0,
 	CONSTRAINT `product_attribute_terms_id` PRIMARY KEY(`id`),
@@ -428,7 +428,7 @@ CREATE TABLE `product_categories` (
 	`id` bigint AUTO_INCREMENT NOT NULL,
 	`name` varchar(200) NOT NULL,
 	`slug` varchar(200) NOT NULL,
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	`parent_id` bigint,
 	`thumbnail_id` bigint,
 	`display_type` varchar(20) NOT NULL DEFAULT 'default',
@@ -505,7 +505,7 @@ CREATE TABLE `product_tags` (
 	`id` bigint AUTO_INCREMENT NOT NULL,
 	`name` varchar(200) NOT NULL,
 	`slug` varchar(200) NOT NULL,
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	CONSTRAINT `product_tags_id` PRIMARY KEY(`id`),
 	CONSTRAINT `product_tags_slug_uq` UNIQUE(`slug`)
 );
@@ -548,7 +548,7 @@ CREATE TABLE `product_variations` (
 	`enabled` boolean NOT NULL DEFAULT true,
 	`virtual` boolean NOT NULL DEFAULT false,
 	`downloadable` boolean NOT NULL DEFAULT false,
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	`download_limit` int,
 	`download_expiry` int,
 	`manage_stock` varchar(10) NOT NULL DEFAULT 'parent',
@@ -556,8 +556,8 @@ CREATE TABLE `product_variations` (
 	`tax_status` varchar(20) NOT NULL DEFAULT 'taxable',
 	`tax_class` varchar(200) NOT NULL DEFAULT '',
 	`shipping_class_id` bigint,
-	`attributes` json NOT NULL,
-	`downloads` json NOT NULL,
+	`attributes` json NOT NULL DEFAULT ('{}'),
+	`downloads` json NOT NULL DEFAULT ('[]'),
 	CONSTRAINT `product_variations_id` PRIMARY KEY(`id`),
 	CONSTRAINT `product_variations_sku_uq` UNIQUE(`sku`),
 	CONSTRAINT `product_variations_manage_stock_chk` CHECK(`manage_stock` IN ('parent', 'yes', 'no'))
@@ -568,8 +568,8 @@ CREATE TABLE `products` (
 	`type` varchar(50) NOT NULL DEFAULT 'simple',
 	`name` varchar(500) NOT NULL,
 	`slug` varchar(500) NOT NULL,
-	`description` text NOT NULL,
-	`short_description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
+	`short_description` text NOT NULL DEFAULT (''),
 	`sku` varchar(100),
 	`global_unique_id` varchar(100),
 	`regular_price` decimal(19,4),
@@ -597,22 +597,22 @@ CREATE TABLE `products` (
 	`height` decimal(12, 3),
 	`dimensions_unit` varchar(2),
 	`shipping_class_id` bigint,
-	`purchase_note` text NOT NULL,
+	`purchase_note` text NOT NULL DEFAULT (''),
 	`menu_order` int NOT NULL DEFAULT 0,
 	`post_password` varchar(255),
 	`reviews_allowed` boolean NOT NULL DEFAULT true,
 	`parent_id` bigint,
 	`image_id` bigint,
-	`gallery_image_ids` json NOT NULL,
+	`gallery_image_ids` json NOT NULL DEFAULT ('[]'),
 	`download_limit` int NOT NULL DEFAULT -1,
 	`download_expiry` int NOT NULL DEFAULT -1,
 	`total_sales` bigint NOT NULL DEFAULT 0,
 	`average_rating` decimal(3, 2) NOT NULL DEFAULT 0,
 	`review_count` int NOT NULL DEFAULT 0,
-	`rating_counts` json NOT NULL,
-	`default_attributes` json NOT NULL,
-	`attributes` json NOT NULL,
-	`downloads` json NOT NULL,
+	`rating_counts` json NOT NULL DEFAULT ('{}'),
+	`default_attributes` json NOT NULL DEFAULT ('[]'),
+	`attributes` json NOT NULL DEFAULT ('[]'),
+	`downloads` json NOT NULL DEFAULT ('[]'),
 	`external_url` varchar(500),
 	`button_text` varchar(200),
 	`date_created` datetime(3) NOT NULL,
@@ -698,7 +698,7 @@ CREATE TABLE `shipping_classes` (
 	`id` bigint AUTO_INCREMENT NOT NULL,
 	`name` varchar(200) NOT NULL,
 	`slug` varchar(200) NOT NULL,
-	`description` text NOT NULL,
+	`description` text NOT NULL DEFAULT (''),
 	CONSTRAINT `shipping_classes_id` PRIMARY KEY(`id`),
 	CONSTRAINT `shipping_classes_slug_uq` UNIQUE(`slug`)
 );
@@ -718,7 +718,7 @@ CREATE TABLE `shipping_zone_methods` (
 	`method_id` varchar(200) NOT NULL,
 	`method_order` int NOT NULL DEFAULT 0,
 	`is_enabled` boolean NOT NULL DEFAULT true,
-	`settings` json NOT NULL,
+	`settings` json NOT NULL DEFAULT ('{}'),
 	CONSTRAINT `shipping_zone_methods_id` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
@@ -838,7 +838,7 @@ ALTER TABLE `product_tag_map` ADD CONSTRAINT `product_tag_map_product_id_product
 ALTER TABLE `product_tag_map` ADD CONSTRAINT `product_tag_map_tag_id_product_tags_id_fk` FOREIGN KEY (`tag_id`) REFERENCES `product_tags`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `product_upsell_map` ADD CONSTRAINT `product_upsell_map_product_id_products_id_fk` FOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `product_upsell_map` ADD CONSTRAINT `product_upsell_map_upsell_id_products_id_fk` FOREIGN KEY (`upsell_id`) REFERENCES `products`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE `product_variation_attributes` ADD CONSTRAINT `product_variation_attributes_variation_id_product_variations_id_fk` FOREIGN KEY (`variation_id`) REFERENCES `product_variations`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE `product_variation_attributes` ADD CONSTRAINT `pva_variation_fk` FOREIGN KEY (`variation_id`) REFERENCES `product_variations`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `product_variations` ADD CONSTRAINT `product_variations_product_id_products_id_fk` FOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `product_variations` ADD CONSTRAINT `product_variations_image_id_media_id_fk` FOREIGN KEY (`image_id`) REFERENCES `media`(`id`) ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `product_variations` ADD CONSTRAINT `product_variations_shipping_class_id_shipping_classes_id_fk` FOREIGN KEY (`shipping_class_id`) REFERENCES `shipping_classes`(`id`) ON DELETE set null ON UPDATE no action;--> statement-breakpoint

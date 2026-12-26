@@ -28,6 +28,7 @@ import {
   bigint,
   boolean as bool,
   check,
+  foreignKey,
   index,
   int as integer,
   json,
@@ -37,7 +38,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/mysql-core';
-import { id, money, num2, ref, stock, ts } from './columns.js';
+import { emptyText, id, money, num2, ref, stock, ts } from './columns.js';
 
 const inList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
 
@@ -106,7 +107,7 @@ export const apiKeys = mysqlTable(
     description: varchar('description', { length: 200 }),
     permissions: varchar('permissions', { length: 10, enum: API_KEY_PERMISSIONS }).notNull(),
     consumerKey: varchar('consumer_key', { length: 64 }).notNull(),
-    consumerSecret: varchar('consumer_secret', { length: 43 }).notNull(),
+    consumerSecret: varchar('consumer_secret', { length: 64 }).notNull(),
     truncatedKey: varchar('truncated_key', { length: 7 }).notNull(),
     lastAccess: ts('last_access'),
   },
@@ -160,7 +161,7 @@ export const shippingClasses = mysqlTable(
     id: id(),
     name: varchar('name', { length: 200 }).notNull(),
     slug: varchar('slug', { length: 200 }).notNull(),
-    description: text('description').notNull(),
+    description: emptyText('description'),
   },
   (t) => [uniqueIndex('shipping_classes_slug_uq').on(t.slug)],
 );
@@ -172,8 +173,8 @@ export const products = mysqlTable(
     type: varchar('type', { length: 50, enum: PRODUCT_TYPES }).notNull().default('simple'),
     name: varchar('name', { length: 500 }).notNull(),
     slug: varchar('slug', { length: 500 }).notNull(),
-    description: text('description').notNull(),
-    shortDescription: text('short_description').notNull(),
+    description: emptyText('description'),
+    shortDescription: emptyText('short_description'),
     sku: varchar('sku', { length: 100 }),
     globalUniqueId: varchar('global_unique_id', { length: 100 }),
     regularPrice: money('regular_price'),
@@ -211,7 +212,7 @@ export const products = mysqlTable(
     shippingClassId: ref('shipping_class_id').references(() => shippingClasses.id, {
       onDelete: 'set null',
     }),
-    purchaseNote: text('purchase_note').notNull(),
+    purchaseNote: emptyText('purchase_note'),
     menuOrder: integer('menu_order').notNull().default(0),
     postPassword: varchar('post_password', { length: 255 }),
     reviewsAllowed: bool('reviews_allowed').notNull().default(true),
@@ -219,16 +220,16 @@ export const products = mysqlTable(
       onDelete: 'cascade',
     }),
     imageId: ref('image_id').references(() => media.id, { onDelete: 'set null' }),
-    galleryImageIds: json('gallery_image_ids').$type<number[]>().notNull(),
+    galleryImageIds: json('gallery_image_ids').$type<number[]>().notNull().default([]),
     downloadLimit: integer('download_limit').notNull().default(-1),
     downloadExpiry: integer('download_expiry').notNull().default(-1),
     totalSales: bigint('total_sales', { mode: 'number' }).notNull().default(0),
     averageRating: num2('average_rating').notNull().default(0),
     reviewCount: integer('review_count').notNull().default(0),
-    ratingCounts: json('rating_counts').$type<Record<string, number>>().notNull(),
-    defaultAttributes: json('default_attributes').$type<unknown[]>().notNull(),
-    attributes: json('attributes').$type<unknown[]>().notNull(),
-    downloads: json('downloads').$type<unknown[]>().notNull(),
+    ratingCounts: json('rating_counts').$type<Record<string, number>>().notNull().default({}),
+    defaultAttributes: json('default_attributes').$type<unknown[]>().notNull().default([]),
+    attributes: json('attributes').$type<unknown[]>().notNull().default([]),
+    downloads: json('downloads').$type<unknown[]>().notNull().default([]),
     externalUrl: varchar('external_url', { length: 500 }),
     buttonText: varchar('button_text', { length: 200 }),
     dateCreated: ts('date_created').notNull(),
@@ -282,7 +283,7 @@ export const productVariations = mysqlTable(
     enabled: bool('enabled').notNull().default(true),
     virtual: bool('virtual').notNull().default(false),
     downloadable: bool('downloadable').notNull().default(false),
-    description: text('description').notNull(),
+    description: emptyText('description'),
     downloadLimit: integer('download_limit'),
     downloadExpiry: integer('download_expiry'),
     manageStock: varchar('manage_stock', { length: 10, enum: VARIATION_MANAGE_STOCK })
@@ -296,8 +297,8 @@ export const productVariations = mysqlTable(
     shippingClassId: ref('shipping_class_id').references(() => shippingClasses.id, {
       onDelete: 'set null',
     }),
-    attributes: json('attributes').$type<Record<string, string>>().notNull(),
-    downloads: json('downloads').$type<unknown[]>().notNull(),
+    attributes: json('attributes').$type<Record<string, string>>().notNull().default({}),
+    downloads: json('downloads').$type<unknown[]>().notNull().default([]),
   },
   (t) => [
     uniqueIndex('product_variations_sku_uq').on(t.sku),
@@ -313,15 +314,21 @@ export const productVariationAttributes = mysqlTable(
   'product_variation_attributes',
   {
     id: id(),
-    variationId: ref('variation_id')
-      .notNull()
-      .references(() => productVariations.id, { onDelete: 'cascade' }),
+    variationId: ref('variation_id').notNull(),
     attributeId: ref('attribute_id'),
     termId: ref('term_id'),
     attributeName: varchar('attribute_name', { length: 200 }).notNull(),
     attributeValue: varchar('attribute_value', { length: 500 }).notNull(),
   },
-  (t) => [index('pva_variation_idx').on(t.variationId)],
+  (t) => [
+    index('pva_variation_idx').on(t.variationId),
+    // Named here because the generated name is longer than the 64 characters MySQL allows.
+    foreignKey({
+      name: 'pva_variation_fk',
+      columns: [t.variationId],
+      foreignColumns: [productVariations.id],
+    }).onDelete('cascade'),
+  ],
 );
 
 export const attributeTaxonomies = mysqlTable('attribute_taxonomies', {
@@ -358,7 +365,7 @@ export const productAttributeTerms = mysqlTable(
       .references(() => productAttributes.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 200 }).notNull(),
     slug: varchar('slug', { length: 200 }).notNull(),
-    description: text('description').notNull(),
+    description: emptyText('description'),
     sortOrder: integer('sort_order').notNull().default(0),
     count: integer('count').notNull().default(0),
   },
@@ -374,7 +381,7 @@ export const productCategories = mysqlTable(
     id: id(),
     name: varchar('name', { length: 200 }).notNull(),
     slug: varchar('slug', { length: 200 }).notNull(),
-    description: text('description').notNull(),
+    description: emptyText('description'),
     parentId: ref('parent_id').references((): AnyMySqlColumn => productCategories.id, {
       onDelete: 'cascade',
     }),
@@ -396,7 +403,7 @@ export const productTags = mysqlTable(
     id: id(),
     name: varchar('name', { length: 200 }).notNull(),
     slug: varchar('slug', { length: 200 }).notNull(),
-    description: text('description').notNull(),
+    description: emptyText('description'),
   },
   (t) => [uniqueIndex('product_tags_slug_uq').on(t.slug)],
 );
@@ -698,7 +705,7 @@ export const orderRefunds = mysqlTable(
     reason: text('reason'),
     refundedBy: ref('refunded_by').references(() => customers.id, { onDelete: 'set null' }),
     refundedPayment: bool('refunded_payment').notNull().default(false),
-    lineItems: json('line_items').$type<unknown[]>().notNull(),
+    lineItems: json('line_items').$type<unknown[]>().notNull().default([]),
     dateCreated: ts('date_created').notNull(),
   },
   (t) => [index('order_refunds_order_idx').on(t.orderId)],
@@ -783,7 +790,7 @@ export const coupons = mysqlTable(
     code: varchar('code', { length: 200 }).notNull(),
     amount: money('amount').notNull().default('0.0000'),
     status: varchar('status', { length: 20, enum: COUPON_STATUSES }).notNull().default('publish'),
-    description: text('description').notNull(),
+    description: emptyText('description'),
     discountType: varchar('discount_type', { length: 30, enum: COUPON_DISCOUNT_TYPES })
       .notNull()
       .default('fixed_cart'),
@@ -797,11 +804,14 @@ export const coupons = mysqlTable(
     excludeSaleItems: bool('exclude_sale_items').notNull().default(false),
     minimumAmount: money('minimum_amount'),
     maximumAmount: money('maximum_amount'),
-    emailRestrictions: json('email_restrictions').$type<string[]>().notNull(),
-    productIds: json('product_ids').$type<number[]>().notNull(),
-    excludedProductIds: json('excluded_product_ids').$type<number[]>().notNull(),
-    productCategories: json('product_categories').$type<number[]>().notNull(),
-    excludedProductCategories: json('excluded_product_categories').$type<number[]>().notNull(),
+    emailRestrictions: json('email_restrictions').$type<string[]>().notNull().default([]),
+    productIds: json('product_ids').$type<number[]>().notNull().default([]),
+    excludedProductIds: json('excluded_product_ids').$type<number[]>().notNull().default([]),
+    productCategories: json('product_categories').$type<number[]>().notNull().default([]),
+    excludedProductCategories: json('excluded_product_categories')
+      .$type<number[]>()
+      .notNull()
+      .default([]),
     dateCreated: ts('date_created').notNull(),
     dateModified: ts('date_modified').notNull(),
   },
@@ -898,7 +908,7 @@ export const shippingZoneMethods = mysqlTable(
     methodId: varchar('method_id', { length: 200 }).notNull(),
     methodOrder: integer('method_order').notNull().default(0),
     isEnabled: bool('is_enabled').notNull().default(true),
-    settings: json('settings').$type<Record<string, unknown>>().notNull(),
+    settings: json('settings').$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [index('shipping_zone_methods_zone_idx').on(t.zoneId)],
 );
@@ -1216,6 +1226,6 @@ export const categoryLookup = mysqlTable('category_lookup', {
   categoryId: ref('category_id')
     .primaryKey()
     .references(() => productCategories.id, { onDelete: 'cascade' }),
-  categoryTree: text('category_tree').notNull(),
+  categoryTree: emptyText('category_tree'),
   count: integer('count').notNull().default(0),
 });
