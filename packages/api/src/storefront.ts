@@ -382,6 +382,7 @@ function serializeCart(
       productId: line.productId,
       variationId: line.variationId,
       name: line.product.name,
+      variation: line.variation,
       quantity: line.quantity,
       unitPriceMinor: line.unitPriceMinor,
       totalMinor: line.totalMinor,

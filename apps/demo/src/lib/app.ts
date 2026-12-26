@@ -70,6 +70,22 @@ async function repairPlaceholderPasswords(app: SpcndApp, adminPassword: string):
   return adminSet;
 }
 
+/** A seed file holds simple products only, so the hoodie gets its colours and sizes here. */
+async function giveHoodieOptions({ core }: SpcndApp): Promise<void> {
+  const hoodie = await core.products.getBySlug('orbit-hoodie');
+  if (!hoodie || hoodie.type !== 'simple') return;
+  await core.products.update(hoodie.id, {
+    options: [
+      { name: 'Colour', values: ['Rust', 'Black'] },
+      { name: 'Size', values: ['S', 'M', 'L'] },
+    ],
+    variations: [
+      { attributes: { Colour: 'Rust', Size: 'S' }, stockStatus: 'outofstock' },
+      { attributes: { Colour: 'Black', Size: 'L' }, regularPrice: '62.0000', salePrice: null },
+    ],
+  });
+}
+
 async function boot(): Promise<DemoApp> {
   const dataDir = resolve(process.cwd(), '.data');
   mkdirSync(dataDir, { recursive: true });
@@ -102,6 +118,7 @@ async function boot(): Promise<DemoApp> {
     payments: { gateways },
     api: { secureCookies: storeUrl.startsWith('https://') },
   });
+  if (firstBoot) await giveHoodieOptions(app);
   const repaired = await repairPlaceholderPasswords(app, adminPassword);
   if (!fromEnv && (firstBoot || repaired)) {
     console.log(

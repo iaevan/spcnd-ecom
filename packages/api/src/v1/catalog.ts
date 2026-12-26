@@ -94,6 +94,12 @@ export function catalogRoutes() {
     );
   });
 
+  /** The options, what each combination costs and whether it's there, for an option picker. */
+  app.get('/products/:id/choices', async (c) => {
+    const { id } = await visibleProduct(c);
+    return c.json(await c.get('core').products.getChoices(id));
+  });
+
   app.post('/products/:id/variations', async (c) => {
     const body = await c.req.json();
     return c.json(await c.get('core').products.createVariation(intParam(c, 'id'), body), 201);
