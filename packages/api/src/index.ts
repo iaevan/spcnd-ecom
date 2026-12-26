@@ -25,6 +25,7 @@ export {
   apiKeyRoutes,
   authRoutes,
   authenticateRequest,
+  isStaff,
   principalOf,
   requireStaff,
   type Principal,
@@ -46,7 +47,10 @@ export interface CreateApiOptions {
   devTrustAll?: boolean;
 }
 
-/** Catalog reads anyone may make (the storefront and React client use them). */
+/**
+ * Catalog reads anyone may make (the storefront and React client use them).
+ * The routes leave out what only staff may see.
+ */
 const PUBLIC_V1_GET = [
   /^\/products(\/\d+(\/(variations|related))?)?\/?$/,
   /^\/products-categories\/?$/,
@@ -63,6 +67,8 @@ function v1Path(c: Context): string {
 
 function isPublicV1(c: Context): boolean {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return false;
+  const status = c.req.query('status');
+  if (status && status !== 'publish') return false;
   const path = v1Path(c);
   return PUBLIC_V1_GET.some((re) => re.test(path));
 }

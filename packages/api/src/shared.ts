@@ -7,6 +7,8 @@ import { Hono } from 'hono';
 export interface ApiEnv {
   Variables: {
     core: SpcndCore;
+    /** Set by the auth middleware; read it with `isStaff` (auth.ts). */
+    staff?: boolean;
   };
 }
 
@@ -20,7 +22,8 @@ export function createRouter(): Hono<ApiEnv> {
  * (auth.ts). Never enable on a reachable server.
  */
 export function devTrustAllAuth() {
-  return async (_c: Context, next: Next) => {
+  return async (c: Context<ApiEnv>, next: Next) => {
+    c.set('staff', true);
     await next();
   };
 }
