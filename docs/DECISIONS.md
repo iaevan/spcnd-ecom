@@ -39,7 +39,9 @@ Spec-gap decisions made during the build, per the operating instructions.
   callbacks, but core services are async (they await bus events and service interfaces).
 - Decision: `SpcndDb.transaction()` on SQLite issues BEGIN IMMEDIATE/COMMIT manually around the
   async callback and serializes transactions with a per-connection mutex; nested transactions
-  flatten into the outermost one. PG/MySQL use their drivers' native async transactions.
+  flatten into the outermost one. PG/MySQL give each transaction a pooled connection, and
+  everything the callback awaits stays on it: a second one could be waited for forever, once
+  every pooled connection is held by a transaction that is waiting too.
 - Rationale: Correctness on a single connection with async callbacks; SQLite is the dev/small
   default where transaction throughput is not the bottleneck.
 
