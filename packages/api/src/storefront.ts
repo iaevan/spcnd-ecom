@@ -1,5 +1,6 @@
 import { AUTH_SERVICE, type AuthService } from '@spacendigital/auth';
 import {
+  type CalculatedCart,
   type CheckoutData,
   PAYMENT_SERVICE,
   SessionCookieCodec,
@@ -258,6 +259,29 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
 
   // --- Checkout ---------------------------------------------------------------
 
+  async function signedIn(core: SpcndCore, { customerId }: StoreSession) {
+    return customerId === null ? null : ((await core.customers.find(customerId)) ?? null);
+  }
+
+  /** What an order to this address would cost, and the ways to ship it there. */
+  app.post('/checkout/preview', async (c) => {
+    const core = c.get('core');
+    const current = await session(c);
+    const data = { billing: {}, ...((await c.req.json()) as Partial<CheckoutData>) };
+    const customer = await signedIn(core, current);
+    const { cart, shippingProblem } = await core.checkout.preview(current.key, data, customer);
+    return c.json({
+      ...(await cartJson(core, cart)),
+      shippingRates: cart.shippingRates.map(({ rateId, label, costMinor }) => ({
+        rateId,
+        label,
+        costMinor,
+      })),
+      shippingRateId: cart.totals.shipping[0]?.rateId ?? null,
+      shippingProblem,
+    });
+  });
+
   app.post('/checkout', async (c) => {
     const core = c.get('core');
     const current = await session(c);
@@ -265,10 +289,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     data.customerIpAddress =
       c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? data.customerIpAddress;
     data.customerUserAgent = c.req.header('user-agent') ?? data.customerUserAgent;
-    const sessionCustomer =
-      current.customerId !== null
-        ? ((await core.customers.find(current.customerId)) ?? null)
-        : null;
+    const sessionCustomer = await signedIn(core, current);
     const result = await core.checkout.processCheckout(current.key, data, sessionCustomer);
 
     // Account created at checkout (WC): sign the shopper in and email a link to
@@ -372,7 +393,10 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
 }
 
 async function readCart(core: SpcndCore, cartId: string) {
-  const calculated = await core.cart.calculate(cartId);
+  return cartJson(core, await core.cart.calculate(cartId));
+}
+
+async function cartJson(core: SpcndCore, calculated: CalculatedCart) {
   return {
     items: calculated.lines.map((line) => ({
       key: line.key,

@@ -36,6 +36,7 @@ import {
 } from '../events.js';
 import type {
   SessionStore,
+  ShippingRateQuote,
   ShippingService,
   TaxLocation,
   TaxService,
@@ -111,6 +112,8 @@ export interface CalculatedCart {
   removedLineNotices: string[];
   cartHash: string;
   needsShipping: boolean;
+  /** The ways to ship to the destination; `totals.shipping` has the chosen one. */
+  shippingRates: ShippingRateQuote[];
   needsPayment: boolean;
 }
 
@@ -449,10 +452,11 @@ export class CartService {
 
     // Shipping quotes for the single v1 package.
     const shippingLines: TotalsShippingLine[] = [];
+    let shippingRates: ShippingRateQuote[] = [];
     const { shipping } = this.deps;
     if (needsShipping && shipping && opts.destination?.country) {
       const freeShippingCoupon = validCoupons.some((c) => c.freeShipping);
-      const quotes = await shipping.getRatesForPackage({
+      shippingRates = await shipping.getRatesForPackage({
         items: lines.map((line) => ({
           productId: line.productId,
           variationId: line.variationId,
@@ -466,7 +470,8 @@ export class CartService {
         cartSubtotalMinor: totalsItems.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0),
         hasCouponFreeShipping: freeShippingCoupon,
       });
-      const chosen = quotes.find((q) => q.rateId === state.chosenShippingRate) ?? quotes[0];
+      const chosen =
+        shippingRates.find((rate) => rate.rateId === state.chosenShippingRate) ?? shippingRates[0];
       if (chosen) {
         shippingLines.push({
           rateId: chosen.rateId,
@@ -528,6 +533,7 @@ export class CartService {
       removedLineNotices,
       cartHash: this.cartHash(state, totals.totalMinor),
       needsShipping,
+      shippingRates,
       needsPayment,
     };
     await bus.emit(cartAfterCalculateTotals, { cartId });

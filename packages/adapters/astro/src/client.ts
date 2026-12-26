@@ -1,5 +1,7 @@
 /** What the components do in the shopper's browser. */
 
+export { type PriceFormat, formatMinor } from '@spacendigital/types';
+
 export interface AddToCart {
   productId: number;
   quantity?: number;

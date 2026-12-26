@@ -1,6 +1,6 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
-import { type Address, Money } from '@spacendigital/types';
+import { type Address, Money, formatMinor } from '@spacendigital/types';
 import type { CalculatedCart, CartService } from '../cart/cart-service.js';
 import type { CouponService } from '../coupons/coupon-service.js';
 import type { CustomerService } from '../customers/customer-service.js';
@@ -28,7 +28,12 @@ import { type AddressField, getAddressFields } from '../i18n/country-locale.js';
 import { isValidPostcode } from '../i18n/postcodes.js';
 import { getStates, normalizeState } from '../i18n/states.js';
 import type { OrderService } from '../orders/order-service.js';
-import type { PaymentService, SessionStore, TaxLocation } from '../services/interfaces.js';
+import type {
+  PaymentService,
+  SessionStore,
+  ShippingService,
+  TaxLocation,
+} from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
 
 /** Posted checkout data (WC get_posted_data shape, camel-cased). */
@@ -38,6 +43,8 @@ export interface CheckoutData {
   shipToDifferentAddress?: boolean;
   paymentMethod?: string;
   shippingRateId?: string;
+  /** The total the shopper saw, in minor units. The order is refused when it has changed. */
+  totalMinor?: number;
   customerNote?: string;
   createAccount?: boolean;
   /** Saved payment method (payment_tokens id) to charge. */
@@ -79,6 +86,7 @@ interface Deps {
   orders: OrderService;
   customers: CustomerService;
   coupons: CouponService;
+  shipping?: ShippingService;
   /** Resolved from the container after plugin setup (PaymentsPlugin). */
   payments?: PaymentService;
 }
@@ -113,6 +121,20 @@ export class CheckoutService {
   }
 
   /**
+   * What an order to this address would cost, and the ways to ship it there. It
+   * takes the same steps as `processCheckout`, so the two can't disagree.
+   */
+  async preview(
+    cartId: string,
+    rawData: CheckoutData,
+    sessionCustomer?: Customer | null,
+  ): Promise<{ cart: CalculatedCart; shippingProblem: string | null }> {
+    const data = await this.prepare(cartId, rawData);
+    const cart = await this.calculate(cartId, data, sessionCustomer);
+    return { cart, shippingProblem: await this.shippingProblem(data, cart) };
+  }
+
+  /**
    * §7 process_checkout. Throws CheckoutError with every validation message
    * joined when validation fails; returns the successful result otherwise.
    */
@@ -132,21 +154,10 @@ export class CheckoutService {
       );
     }
 
-    const data = (await bus.applyFilters(
-      filterCheckoutPostedData,
-      rawData as Record<string, unknown>,
-    )) as CheckoutData;
-    if (!data.shipToDifferentAddress || !data.shipping) {
-      data.shipping = { ...data.billing };
-    }
+    const data = await this.prepare(cartId, rawData);
 
     // A first calculation drives validation (shipping needs, payment needs).
-    const destination = this.toAddress(data.shipping);
-    const preliminary = await cart.calculate(
-      cartId,
-      { destination, taxLocation: await this.taxLocation(data) },
-      this.customerContext(sessionCustomer, data),
-    );
+    const preliminary = await this.calculate(cartId, data, sessionCustomer);
 
     const errors = await this.validate(data, preliminary);
     await bus.emit(checkoutAfterValidation, { data: data as Record<string, unknown>, errors });
@@ -157,12 +168,7 @@ export class CheckoutService {
     const customer = await this.processCustomer(data, sessionCustomer ?? null);
     const customerId = await bus.applyFilters(filterCheckoutCustomerId, customer?.id ?? null);
 
-    if (data.shippingRateId) await cart.setChosenShippingRate(cartId, data.shippingRateId);
-    const calculated = await cart.calculate(
-      cartId,
-      { destination, taxLocation: await this.taxLocation(data) },
-      this.customerContext(customer ?? sessionCustomer, data),
-    );
+    const calculated = await this.calculate(cartId, data, customer ?? sessionCustomer);
 
     // Tentative coupon holds for limited coupons while the order is written
     // (released after processing; real usage lands via status events).
@@ -380,9 +386,21 @@ export class CheckoutService {
         }
         errors.push(...this.validateAddressFields('Shipping', shipping as Partial<Address>, true));
       }
-      if (calculated.totals.shipping.length === 0 && this.shippingConfigured()) {
-        errors.push('No shipping method has been selected.');
+      const problem = await this.shippingProblem(data, calculated);
+      const { shippingRates } = calculated;
+      if (problem) errors.push(problem);
+      else if (
+        data.shippingRateId &&
+        shippingRates.length > 0 &&
+        !shippingRates.some((rate) => rate.rateId === data.shippingRateId)
+      ) {
+        errors.push('Please choose how to ship your order.');
       }
+    }
+    const { totalMinor } = calculated.totals;
+    if (data.totalMinor !== undefined && data.totalMinor !== totalMinor) {
+      const total = formatMinor(totalMinor, await settings.priceFormat());
+      errors.push(`The total has changed to ${total}. Please check it before you order.`);
     }
 
     const termsPageId = await settings.getInt('checkout_terms_page_id');
@@ -438,9 +456,44 @@ export class CheckoutService {
     return errors;
   }
 
-  /** Whether a ShippingService is wired at all (no service → don't block). */
-  private shippingConfigured(): boolean {
-    return false;
+  /** The posted data, with an address to ship to and the chosen way to ship put in the cart. */
+  private async prepare(cartId: string, rawData: CheckoutData): Promise<CheckoutData> {
+    const data = (await this.deps.bus.applyFilters(
+      filterCheckoutPostedData,
+      rawData as Record<string, unknown>,
+    )) as CheckoutData;
+    if (!data.shipToDifferentAddress || !data.shipping) data.shipping = { ...data.billing };
+    // "California" is "CA" to the shipping zones and the tax rates.
+    for (const address of [data.billing, data.shipping]) {
+      const { country, state } = address;
+      if (country && state) address.state = normalizeState(country, state) ?? state;
+    }
+    if (data.shippingRateId) {
+      await this.deps.cart.setChosenShippingRate(cartId, data.shippingRateId);
+    }
+    return data;
+  }
+
+  private async calculate(
+    cartId: string,
+    data: CheckoutData,
+    customer: Customer | null | undefined,
+  ): Promise<CalculatedCart> {
+    return this.deps.cart.calculate(
+      cartId,
+      { destination: this.toAddress(data.shipping), taxLocation: await this.taxLocation(data) },
+      this.customerContext(customer, data),
+    );
+  }
+
+  /** Why the cart can't be shipped to the address, or null when it can. */
+  private async shippingProblem(data: CheckoutData, cart: CalculatedCart): Promise<string | null> {
+    const { shipping } = this.deps;
+    if (!shipping || !cart.needsShipping || !data.shipping?.country) return null;
+    if (cart.shippingRates.length > 0) return null;
+    // A shop that hasn't set up shipping takes every order, as in WooCommerce.
+    if (shipping.hasMethods && !(await shipping.hasMethods())) return null;
+    return 'Sorry, there is no way to ship to this address.';
   }
 
   private async taxLocation(data: CheckoutData): Promise<TaxLocation> {

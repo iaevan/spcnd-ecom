@@ -228,6 +228,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     orders,
     customers,
     coupons,
+    shipping,
     payments: container.tryResolve(PAYMENT_SERVICE),
   });
   const media = new MediaService({ db, adapter: config.mediaAdapter });

@@ -83,6 +83,8 @@ export interface ShippingRateQuote {
 
 export interface ShippingService {
   getRatesForPackage(pkg: ShippingPackage): Promise<ShippingRateQuote[]>;
+  /** Whether the shop has set up any way to ship. Without this, it counts as yes. */
+  hasMethods?(): Promise<boolean>;
 }
 
 // --- Payments --------------------------------------------------------------
