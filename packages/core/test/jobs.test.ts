@@ -1,4 +1,7 @@
+import { migrate, sqlite } from '@spacendigital/db';
+import { defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SCHEDULED_JOBS, createSpcndCore } from '../src/app.js';
 import { readSchedule } from '../src/jobs/schedule.js';
 import { ScheduledJobs } from '../src/jobs/scheduled.js';
 
@@ -96,6 +99,26 @@ describe('scheduled jobs', () => {
     void jobs.runDue();
     expect(calls).toBe(2);
     finish();
+  });
+
+  it('include those of a plugin', async () => {
+    let calls = 0;
+    const plugin = defineSpcndPlugin({
+      id: 'acme/nightly',
+      version: '1.0.0',
+      setup({ container }) {
+        const run = async () => void calls++;
+        container
+          .resolve(SCHEDULED_JOBS)
+          .register({ name: 'acme.nightly', schedule: '0 3 * * *', run });
+      },
+    });
+    const db = await sqlite(':memory:').connect();
+    await migrate(db);
+    const core = await createSpcndCore({ db, plugins: [plugin] });
+    expect(await core.jobs.runDue()).toContain('acme.nightly');
+    expect(calls).toBe(1);
+    await core.close();
   });
 
   it.each([

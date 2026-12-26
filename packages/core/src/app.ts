@@ -65,6 +65,8 @@ export const MEDIA_SERVICE = createToken<MediaService>('MediaService');
 export const DOWNLOAD_SERVICE = createToken<DownloadService>('DownloadService');
 export const SETTINGS_SERVICE = createToken<SettingsService>('SettingsService');
 export const WEBHOOK_SERVICE = createToken<WebhookService>('WebhookService');
+/** What the shop does by itself. A plugin adds a job of its own in `setup()`. */
+export const SCHEDULED_JOBS = createToken<ScheduledJobs>('ScheduledJobs');
 
 export interface SpcndCoreConfig {
   /** A connected SpcndDb or a lazy DbConfig from @spacendigital/db. */
@@ -172,6 +174,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   if (config.mediaAdapter) container.register(MEDIA_ADAPTER, config.mediaAdapter);
   container.register(SETTINGS_SERVICE, settings);
   container.register(INBOUND_WEBHOOKS, new Map());
+  container.register(SCHEDULED_JOBS, jobs);
 
   // Base services plugins may want during setup.
   const products = new ProductService({ db, bus, settings });
