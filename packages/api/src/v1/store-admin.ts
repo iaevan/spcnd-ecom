@@ -24,6 +24,11 @@ import {
 } from '@spacendigital/core';
 import { asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
+import {
+  assertMayCreateAccount,
+  assertMayDeleteAccount,
+  assertMayEditAccount,
+} from '../accounts.js';
 import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
 
@@ -68,6 +73,7 @@ export function storeAdminRoutes() {
   app.post('/customers', async (c) => {
     const core = c.get('core');
     const { password, ...input } = customerInput(await c.req.json());
+    assertMayCreateAccount(c, input.role);
     const auth = core.container.tryResolve(AUTH_SERVICE);
     const created = await core.customers.create({
       ...input,
@@ -93,6 +99,7 @@ export function storeAdminRoutes() {
     const core = c.get('core');
     const id = intParam(c, 'id');
     const { password, ...input } = customerInput(await c.req.json());
+    await assertMayEditAccount(c, id, input.role);
     const auth = core.container.tryResolve(AUTH_SERVICE);
     if (password) {
       if (!auth) throw new SpcndError('Authentication is not configured.', 'auth_unavailable', 501);
@@ -103,6 +110,7 @@ export function storeAdminRoutes() {
   });
 
   app.delete('/customers/:id', async (c) => {
+    assertMayDeleteAccount(c);
     await c.get('core').customers.delete(intParam(c, 'id'));
     return c.json({ deleted: true });
   });
