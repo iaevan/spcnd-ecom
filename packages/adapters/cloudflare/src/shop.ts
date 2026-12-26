@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { LoginThrottle } from '@spacendigital/api';
 import { type SeedData, migrate, runSeed } from '@spacendigital/db';
-import { MemoryQueueAdapter, type SpcndApp, type SpcndAppConfig, createSpcndApp } from 'spcnd-ecom';
+import { type SpcndApp, type SpcndAppConfig, createSpcndApp } from 'spcnd-ecom';
 import { durableObject } from './durable-object-db.js';
 import { migrations } from './migrations.generated.js';
 import { scryptPasswords } from './passwords.js';
@@ -51,10 +51,10 @@ export abstract class SpcndShop<Env = unknown> extends DurableObject<Env> {
       this.passwords.fail(address);
     }
     const response = await this.app.api.app.fetch(request);
-    // Outgoing webhooks wait in memory, and an idle shop is put to sleep within
-    // seconds, so they go out right after the response.
+    // An idle shop is put to sleep within seconds, so whatever is waiting to go
+    // out goes right after the response. What fails waits for the next request.
     const { queue } = this.app.core;
-    if (queue instanceof MemoryQueueAdapter) this.ctx.waitUntil(queue.runPending());
+    if (queue.runPending) this.ctx.waitUntil(queue.runPending());
     return response;
   }
 
