@@ -177,6 +177,31 @@ for (const dialect of dialects) {
       expect(cart.items).toHaveLength(0);
     });
 
+    it('storefront: one of three shoppers checking out at once gets the last item', async () => {
+      const { app, call } = await boot();
+      const product = await app.core.products.create({
+        name: 'Last one',
+        regularPrice: '20.0000',
+        manageStock: true,
+        stockQuantity: 1,
+      } as never);
+      const shopper = async () => {
+        const add = await call('/api/store/cart/items', post({ productId: product.id }));
+        const cookie = add.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+        return () =>
+          call('/api/store/checkout', {
+            ...post({ billing: BILLING, paymentMethod: 'cod' }),
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          });
+      };
+      const checkouts = [await shopper(), await shopper(), await shopper()];
+      const responses = await Promise.all(checkouts.map((checkout) => checkout()));
+      expect(responses.map((r) => r.status).sort()).toEqual([200, 400, 400]);
+      const refused = responses.find((r) => r.status === 400);
+      expect(((await refused?.json()) as { code: string }).code).toBe('out_of_stock');
+      expect((await app.core.products.get(product.id)).stockQuantity).toBe(0);
+    });
+
     it('v3: WooCommerce shapes over an API key with Basic auth', async () => {
       const { app, call } = await boot();
       const owner = await app.core.customers.findByEmail('admin@example.com');

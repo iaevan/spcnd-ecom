@@ -30,7 +30,7 @@ import type {
   OrderNote,
   OrderRefund,
 } from '../entities.js';
-import { NotFoundError, SpcndError } from '../errors.js';
+import { NotFoundError, SpcndError, StockError } from '../errors.js';
 import {
   checkoutCreateOrderCouponItem,
   checkoutCreateOrderFeeItem,
@@ -69,6 +69,7 @@ import {
 import type { AnalyticsSync, TaxLocation, TaxService } from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
 import { generateOrderKey, nowIso } from '../utils.js';
+import { findShortage, holdStock, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
   status?: OrderStatus;
@@ -229,7 +230,9 @@ export class OrderService {
   /**
    * WC_Checkout::create_order — build the order (or resume a matching
    * pending/failed one on identical cart_hash) from a calculated cart, writing
-   * every item row and the totals in one transaction.
+   * every item row and the totals in one transaction. The same transaction
+   * holds the stock until the order is paid; without enough it throws a
+   * StockError and writes nothing.
    */
   async createFromCart(
     cart: CalculatedCart,
@@ -241,20 +244,24 @@ export class OrderService {
       input.status ??
       ((await bus.applyFilters(filterDefaultOrderStatus, 'pending')) as OrderStatus);
 
-    let resumed: Order | undefined;
+    // The shopper's last attempt: carried on with if the cart is the same, and
+    // otherwise replaced, so its stock hold must not stand in their way.
+    let previous: Order | undefined;
     if (input.resumeOrderId) {
       const candidate = await this.find(input.resumeOrderId);
-      if (
-        candidate &&
-        (candidate.status === 'pending' || candidate.status === 'failed') &&
-        candidate.cartHash === cart.cartHash
-      ) {
-        resumed = candidate;
-      }
+      if (candidate?.status === 'pending' || candidate?.status === 'failed') previous = candidate;
     }
+    const resumed = previous?.cartHash === cart.cartHash ? previous : undefined;
+    const needs = stockNeeds(cart.lines);
+    const holdMinutes = Math.max(1, await settings.getInt('hold_stock_minutes'));
 
     const created = await db.transaction(async (tx) => {
       const s = tx.schema;
+      // Returned, not thrown: nothing is written yet, and on SQLite a rollback
+      // would also undo what other requests write on this connection meanwhile.
+      const shortage = await findShortage(tx, needs, previous?.id);
+      if (shortage) return shortage;
+      if (previous) await releaseHeldStock(tx, previous.id);
       let order: Order;
       if (resumed) {
         await tx.drizzle.delete(s.orderItems).where(eq(s.orderItems.orderId, resumed.id));
@@ -273,6 +280,7 @@ export class OrderService {
       } else {
         order = await this.insertOrder(tx, { ...input, cartHash: cart.cartHash }, status, currency);
       }
+      await holdStock(tx, order.id, needs, holdMinutes);
       await this.writeItemsFromCart(tx, order, cart);
       const t = cart.totals;
       await tx.drizzle
@@ -293,6 +301,8 @@ export class OrderService {
       if (this.deps.analytics) await this.deps.analytics.syncOrder(tx, row.id);
       return row;
     });
+
+    if (created instanceof StockError) throw created;
 
     if (resumed) await bus.emit(resumeOrder, { orderId: created.id });
     else await bus.emit(orderNew, created);
@@ -600,6 +610,7 @@ export class OrderService {
     if (COUPON_COUNTING_STATUSES.includes(to)) await this.maybeRecordCouponUsage(id);
     if (to === 'cancelled' || to === 'failed') {
       await this.maybeRestoreStock(id);
+      await releaseHeldStock(db, id);
       await this.maybeReverseCouponUsage(id);
     }
     await bus.emit(orderUpdated, updated);
@@ -879,9 +890,15 @@ export class OrderService {
       .from(s.orderEvents)
       .where(and(eq(s.orderEvents.orderId, orderId), eq(s.orderEvents.eventType, eventType)));
     if (existing.length > 0) return false;
-    await db.drizzle
-      .insert(s.orderEvents)
-      .values({ orderId, eventType, payload: payload ?? null, createdAt: nowIso() });
+    try {
+      await db.drizzle
+        .insert(s.orderEvents)
+        .values({ orderId, eventType, payload: payload ?? null, createdAt: nowIso() });
+    } catch (error) {
+      // Checkout and a payment webhook can both get here; the unique index lets one through.
+      if (await this.hasEvent(orderId, eventType)) return false;
+      throw error;
+    }
     return true;
   }
 
@@ -906,6 +923,8 @@ export class OrderService {
         item.variationId ?? undefined,
       );
     }
+    // Only now: released any sooner, the stock would look free for a moment.
+    await releaseHeldStock(this.deps.db, orderId);
     await this.addNote(orderId, 'Stock levels reduced.', 'system');
   }
 
@@ -934,6 +953,8 @@ export class OrderService {
     const { db } = this.deps;
     const order = await this.get(orderId);
     const items = await this.getItems(orderId, ['line_item']);
+    // By product id, the order in which checkout locks products (stock-holds.ts).
+    items.sort((a, b) => (a.productId ?? 0) - (b.productId ?? 0));
     await db.transaction(async (tx) => {
       const s = tx.schema;
       for (const item of items) {

@@ -1,4 +1,10 @@
-import type { Order, OrderService, Product, ProductService } from '@spacendigital/core';
+import {
+  type Order,
+  type OrderService,
+  type Product,
+  type ProductService,
+  STOCK_HOLD_KEY_PREFIX,
+} from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { OrderRelations, ProductRelations, WcMetaData } from './serializers.js';
@@ -96,7 +102,10 @@ export async function loadOrderRelations(deps: LoaderDeps, order: Order): Promis
   return {
     items: await orders.getItems(order.id),
     refunds: await orders.getRefunds(order.id),
-    metaData: metaRows.map((r) => ({ id: r.id, key: r.key, value: r.value ?? '' })),
+    // Stock holds are the engine's own bookkeeping; WooCommerce has no such order meta.
+    metaData: metaRows
+      .filter((r) => !r.key.startsWith(STOCK_HOLD_KEY_PREFIX))
+      .map((r) => ({ id: r.id, key: r.key, value: r.value ?? '' })),
   };
 }
 

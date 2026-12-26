@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { DbConfig, SpcndDb, SpcndDrizzle } from '../types.js';
@@ -22,29 +23,34 @@ class SqliteDb implements SpcndDb {
   readonly schema = schema;
   readonly drizzle: SpcndDrizzle;
   private readonly txMutex = new Mutex();
-  private inTransaction = false;
+  /** The transaction the running code is inside, if any. */
+  private readonly current = new AsyncLocalStorage<{ open: boolean }>();
 
   constructor(private readonly client: Database.Database) {
     this.drizzle = drizzle(client) as unknown as SpcndDrizzle;
   }
 
   async transaction<T>(fn: (tx: SpcndDb) => Promise<T>): Promise<T> {
-    if (this.inTransaction) return fn(this);
+    // Nested calls join their own caller's transaction. Asking the connection
+    // instead would let another request's call join it too, and share its fate.
+    if (this.current.getStore()?.open) return fn(this);
     // better-sqlite3 is synchronous, so an async callback can interleave with
     // other requests on the same connection; the mutex serializes transactions
     // to keep BEGIN/COMMIT pairs atomic (see DECISIONS.md).
     const release = await this.txMutex.lock();
-    this.client.exec('BEGIN IMMEDIATE');
-    this.inTransaction = true;
+    const own = { open: true };
     try {
-      const result = await fn(this);
-      this.client.exec('COMMIT');
-      return result;
-    } catch (error) {
-      this.client.exec('ROLLBACK');
-      throw error;
+      this.client.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await this.current.run(own, () => fn(this));
+        this.client.exec('COMMIT');
+        return result;
+      } catch (error) {
+        this.client.exec('ROLLBACK');
+        throw error;
+      }
     } finally {
-      this.inTransaction = false;
+      own.open = false;
       release();
     }
   }

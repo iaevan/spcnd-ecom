@@ -96,6 +96,21 @@ describe('WC v3 serializers', () => {
     await core.close();
   });
 
+  it('leaves the stock an unpaid order holds out of its meta data', async () => {
+    const core = await createTestCore();
+    const product = await core.products.create({
+      name: 'Last one',
+      regularPrice: '10.0000',
+      manageStock: true,
+      stockQuantity: 1,
+    });
+    await core.cart.addToCart('hold', { productId: product.id });
+    const order = await core.orders.createFromCart(await core.cart.calculate('hold'), {});
+    const json = serializeOrder(order, await loadOrderRelations(core, order), ctx);
+    expect(json.meta_data).toEqual([]);
+    await core.close();
+  });
+
   it('serializes customers with nested snake_case addresses', async () => {
     const core = await createTestCore();
     const customer = await core.customers.create({

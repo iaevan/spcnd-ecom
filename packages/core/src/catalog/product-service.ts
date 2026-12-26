@@ -1,7 +1,21 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import { Money, type PaginatedResult, type StockStatus } from '@spacendigital/types';
-import { and, asc, desc, eq, gte, inArray, like, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  type AnyColumn,
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  like,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { NewProduct, Product, ProductVariation } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import {
@@ -430,26 +444,43 @@ export class ProductService {
 
   /** Set absolute stock on the product (or its variation) and derive stock_status. */
   async setStock(id: number, quantity: number | null, variationId?: number): Promise<void> {
-    if (variationId) return this.setVariationStock(variationId, quantity);
+    if (variationId) return this.writeVariationStock(variationId, { to: quantity });
+    return this.writeProductStock(id, { to: quantity });
+  }
+
+  private async writeProductStock(id: number, change: StockChange): Promise<void> {
     const { db, bus, settings } = this.deps;
     const s = db.schema;
     const product = await this.get(id);
-    await bus.emit(productBeforeStockSet, { product, quantity });
+    await bus.emit(productBeforeStockSet, {
+      product,
+      quantity: expectedStock(product.stockQuantity, change),
+    });
 
     const noStockAmount = await settings.getInt('notify_no_stock_amount');
-    const status = deriveStockStatus(quantity, product.backorders, noStockAmount);
     const updated = await db.transaction(async (tx) => {
       await tx.drizzle
         .update(s.products)
-        .set({ stockQuantity: quantity, stockStatus: status, dateModified: nowIso() })
+        .set({
+          stockQuantity: stockWrite(s.products.stockQuantity, change),
+          dateModified: nowIso(),
+        })
         .where(eq(s.products.id, id));
-      const row = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, id)))[0];
-      if (!row) throw new NotFoundError('Product', id);
+      const changed = (await tx.drizzle.select().from(s.products).where(eq(s.products.id, id)))[0];
+      if (!changed) throw new NotFoundError('Product', id);
+      const row = {
+        ...changed,
+        stockStatus: deriveStockStatus(changed.stockQuantity, changed.backorders, noStockAmount),
+      };
+      await tx.drizzle
+        .update(s.products)
+        .set({ stockStatus: row.stockStatus })
+        .where(eq(s.products.id, id));
       await this.syncMetaLookup(tx, row, this.resolveActivePrice(row).onSale);
       return row;
     });
 
-    await bus.emit(productStockSet, { product: updated, quantity });
+    await bus.emit(productStockSet, { product: updated, quantity: updated.stockQuantity });
     if (updated.stockStatus !== product.stockStatus) {
       await bus.emit(productStockStatusSet, { productId: id, status: updated.stockStatus });
     }
@@ -457,28 +488,24 @@ export class ProductService {
 
   /** WC `wc_update_product_stock( $product, $qty, 'decrease' )`. */
   async reduceStock(id: number, quantity: number, variationId?: number): Promise<void> {
-    const current = await this.managedStock(id, variationId);
-    if (current === null) return;
-    await this.setStock(id, current - quantity, variationId);
+    await this.changeStock(id, -quantity, variationId);
   }
 
   /** WC stock restore on cancel/refund ('increase'). */
   async restoreStock(id: number, quantity: number, variationId?: number): Promise<void> {
-    const current = await this.managedStock(id, variationId);
-    if (current === null) return;
-    await this.setStock(id, current + quantity, variationId);
+    await this.changeStock(id, quantity, variationId);
   }
 
-  /** Stock quantity of the managing entity, honoring `manage_stock: 'parent'`. */
-  private async managedStock(id: number, variationId?: number): Promise<number | null> {
-    if (variationId) {
-      const variation = await this.getVariation(variationId);
-      if (variation.manageStock === 'yes') return variation.stockQuantity;
-      if (variation.manageStock === 'no') return null;
-      // 'parent' — fall through to the product row.
-    }
+  /** Adjust the row that owns the stock; does nothing when no quantity is tracked. */
+  private async changeStock(id: number, by: number, variationId?: number): Promise<void> {
     const product = await this.get(id);
-    return product.manageStock ? product.stockQuantity : null;
+    const variation = variationId ? await this.getVariation(variationId) : null;
+    const owner = stockOwner(product, variation);
+    if (owner?.kind === 'variation' && variation?.stockQuantity !== null) {
+      await this.writeVariationStock(owner.id, { by });
+    } else if (owner?.kind === 'product' && product.stockQuantity !== null) {
+      await this.writeProductStock(owner.id, { by });
+    }
   }
 
   // --- Variations ----------------------------------------------------------
@@ -572,31 +599,38 @@ export class ProductService {
     });
   }
 
-  private async setVariationStock(variationId: number, quantity: number | null): Promise<void> {
+  private async writeVariationStock(variationId: number, change: StockChange): Promise<void> {
     const { db, bus, settings } = this.deps;
     const s = db.schema;
     const variation = await this.getVariation(variationId);
-    await bus.emit(variationBeforeStockSet, { variation, quantity });
+    await bus.emit(variationBeforeStockSet, {
+      variation,
+      quantity: expectedStock(variation.stockQuantity, change),
+    });
     const parent = await this.get(variation.productId);
     const backorders = variation.backorders ?? parent.backorders;
     const noStockAmount = await settings.getInt('notify_no_stock_amount');
-    const status = deriveStockStatus(quantity, backorders, noStockAmount);
     const updated = await db.transaction(async (tx) => {
       await tx.drizzle
         .update(s.productVariations)
-        .set({ stockQuantity: quantity, stockStatus: status })
+        .set({ stockQuantity: stockWrite(s.productVariations.stockQuantity, change) })
         .where(eq(s.productVariations.id, variationId));
-      const row = (
+      const changed = (
         await tx.drizzle
           .select()
           .from(s.productVariations)
           .where(eq(s.productVariations.id, variationId))
       )[0];
-      if (!row) throw new NotFoundError('ProductVariation', variationId);
+      if (!changed) throw new NotFoundError('ProductVariation', variationId);
+      const stockStatus = deriveStockStatus(changed.stockQuantity, backorders, noStockAmount);
+      await tx.drizzle
+        .update(s.productVariations)
+        .set({ stockStatus })
+        .where(eq(s.productVariations.id, variationId));
       await this.syncVariableProductTx(tx, parent);
-      return row;
+      return { ...changed, stockStatus };
     });
-    await bus.emit(variationStockSet, { variation: updated, quantity });
+    await bus.emit(variationStockSet, { variation: updated, quantity: updated.stockQuantity });
     if (updated.stockStatus !== variation.stockStatus) {
       await bus.emit(variationStockStatusSet, { variationId, status: updated.stockStatus });
     }
@@ -895,6 +929,38 @@ export class ProductService {
       await tx.drizzle.insert(s.productMetaLookup).values({ productId: product.id, ...values });
     }
   }
+}
+
+/** The row that tracks stock for something being bought. */
+export interface StockOwner {
+  kind: 'product' | 'variation';
+  id: number;
+}
+
+/** Honors a variation's `manage_stock: 'parent'`; null when no stock is tracked. */
+export function stockOwner(
+  product: Product,
+  variation: ProductVariation | null,
+): StockOwner | null {
+  if (variation?.manageStock === 'yes') return { kind: 'variation', id: variation.id };
+  if (variation?.manageStock === 'no') return null;
+  return product.manageStock ? { kind: 'product', id: product.id } : null;
+}
+
+/**
+ * A new quantity, or a difference. A difference is added by the database
+ * itself, so changes that arrive together all count.
+ */
+type StockChange = { to: number | null } | { by: number };
+
+function stockWrite(column: AnyColumn, change: StockChange): SQL | number | null {
+  return 'by' in change ? sql`${column} + ${sql.param(change.by, column)}` : change.to;
+}
+
+/** What the change should lead to, for the hooks that fire before it. */
+function expectedStock(current: number | null, change: StockChange): number | null {
+  if ('to' in change) return change.to;
+  return current === null ? null : current + change.by;
 }
 
 /**

@@ -23,6 +23,7 @@ export * from './cart/totals.js';
 export * from './cart/cart-service.js';
 export * from './checkout/checkout-service.js';
 export * from './orders/order-service.js';
+export { STOCK_HOLD_KEY_PREFIX } from './orders/stock-holds.js';
 export * from './sessions/session-service.js';
 export * from './webhooks/webhook-service.js';
 export * from './media/media-service.js';

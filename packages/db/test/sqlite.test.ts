@@ -44,6 +44,35 @@ describe('sqlite migrations', () => {
     await db.close();
   });
 
+  it('keeps concurrent transactions apart, so one rollback cannot undo another', async () => {
+    const db = await freshDb();
+    const s = db.schema;
+    const set = (key: string) => db.drizzle.insert(s.settingsGeneral).values({ key, value: '1' });
+    let started = () => {};
+    const underWay = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const failing = db.transaction(async () => {
+      await set('failing');
+      started();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      throw new Error('undo me');
+    });
+    await underWay;
+    const working = db.transaction(async (tx) => {
+      // A nested call still joins the transaction it is made in.
+      await tx.transaction(async () => {
+        await set('working');
+      });
+    });
+    const outcomes = await Promise.allSettled([failing, working]);
+    expect(outcomes.map((o) => o.status)).toEqual(['rejected', 'fulfilled']);
+    const keys = (await db.drizzle.select().from(s.settingsGeneral)).map((row) => row.key);
+    expect(keys).toContain('working');
+    expect(keys).not.toContain('failing');
+    await db.close();
+  });
+
   it('exposes money as fixed 4-decimal strings and timestamps as ISO strings', async () => {
     const db = await freshDb();
     const s = db.schema;
