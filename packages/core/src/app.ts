@@ -264,6 +264,11 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
       },
     });
   }
+  jobs.register({
+    name: 'orders.cancel-unpaid',
+    schedule: '*/5 * * * *',
+    run: () => orders.cancelUnpaid(),
+  });
   const memoryQueue = queue instanceof MemoryQueueAdapter ? queue : null;
   if (memoryQueue) {
     jobs.register({
