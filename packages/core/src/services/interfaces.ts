@@ -277,6 +277,7 @@ export interface ReviewsService {
     customerId?: number | null;
   }): Promise<number>;
   setStatus(reviewId: number, status: string): Promise<void>;
+  delete(reviewId: number): Promise<void>;
   /** Recompute average_rating / rating_counts / review_count on the product. */
   syncProductRating(productId: number): Promise<void>;
 }

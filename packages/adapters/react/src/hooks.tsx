@@ -93,9 +93,3 @@ export function useCart() {
     removeCoupon: (code: string) => wrap(() => client.cart.removeCoupon(code)),
   };
 }
-
-/** Format integer minor units for display. */
-export function formatMinor(minor: number, symbol = '$'): string {
-  const sign = minor < 0 ? '-' : '';
-  return `${sign}${symbol}${(Math.abs(minor) / 10000).toFixed(2)}`;
-}
