@@ -237,14 +237,20 @@ export interface QueueJob {
   id: number | string;
   queue: string;
   payload: Record<string, unknown>;
+  /** How many times it was tried before. */
   attempts: number;
 }
 
+/**
+ * Work for later. A job runs at least once: when a server dies in the middle of
+ * one, another starts it again, so what must not happen twice (a charge, an email
+ * to a customer) has to be marked as done by the handler itself.
+ */
 export interface QueueAdapter {
   enqueue(queue: string, payload: Record<string, unknown>, delaySeconds?: number): Promise<void>;
   /** Register a handler; the adapter decides polling/consumption strategy. */
   process(queue: string, handler: (job: QueueJob) => Promise<void>): void;
-  /** Drain ready jobs once (used by tests and the in-process adapter). */
+  /** Run what is due now. Left out by queues that have a runner of their own. */
   runPending?(): Promise<number>;
 }
 

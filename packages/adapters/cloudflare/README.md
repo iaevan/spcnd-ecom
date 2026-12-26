@@ -44,7 +44,7 @@ when the shop is first opened, and never moves a shop.
 - Product pictures need an address elsewhere. `MediaAdapter` is the place for R2 storage.
 - The demo storefront (`apps/demo`) reads the engine directly, so it needs Node. A storefront on
   Cloudflare uses the store API at `/api/store`.
-- Outgoing webhooks wait in memory for a moment, so one can be lost if the shop is cut off there.
+- Work put off for later starts with the first request after its time, or with the nightly jobs.
 - Email goes through Resend or SendGrid. SMTP is untested here.
 - `npx spcnd-ecom db` can't reach the shop's database. The first admin comes from the `seed`.
 - Accounts moved over from a Node shop need a password reset.

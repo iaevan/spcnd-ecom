@@ -143,20 +143,27 @@ describe('the shop', () => {
     expect(await attempt('203.0.113.8')).toBe(401);
   });
 
+  const webhook = { name: 'Ours', deliveryUrl: 'https://example.com/hook' };
+  const delivered = () => internet.requests.map((request) => request.url);
+
   it('sends webhooks right after the response', async () => {
     const shop = newShop();
     const mug = await addProduct(shop, 5);
-    await inside(shop, ({ core }) =>
-      core.webhooks.create({
-        name: 'Orders',
-        topic: 'order.created',
-        deliveryUrl: 'https://example.com/hook',
-      }),
-    );
+    await inside(shop, ({ core }) => core.webhooks.create({ ...webhook, topic: 'order.created' }));
     await (await shopper(shop, mug, 'cod'))();
-    await expect
-      .poll(() => internet.requests.map((request) => request.url))
-      .toEqual(['https://example.com/hook']);
+    await expect.poll(delivered).toEqual(['https://example.com/hook']);
+  });
+
+  it('sends a webhook that was still waiting when the shop fell asleep', async () => {
+    const shop = newShop();
+    await inside(shop, ({ core }) =>
+      core.webhooks.create({ ...webhook, topic: 'product.created' }),
+    );
+    await addProduct(shop, 5);
+    await evictDurableObject(shop);
+    expect(delivered()).toEqual([]);
+    await send(shop, '/api/v1/products');
+    await expect.poll(delivered).toEqual(['https://example.com/hook']);
   });
 
   it('runs its scheduled jobs', async () => {
