@@ -751,8 +751,8 @@ export class ProductService {
   }
 
   /**
-   * WC `wc_get_related_products`: published products sharing a category or a
-   * tag with the given product, excluding itself.
+   * WC `wc_get_related_products`: products in the catalog (see `isVisible`)
+   * sharing a category or a tag with the given product, excluding itself.
    */
   async getRelatedIds(productId: number, limit = 5): Promise<number[]> {
     const { db } = this.deps;
@@ -775,6 +775,8 @@ export class ProductService {
       .from(s.productTagMap)
       .where(inArray(s.productTagMap.tagId, tagIds));
 
+    const hideSoldOut = await this.deps.settings.getBool('hide_out_of_stock_items');
+
     const rows = await d
       .select({ id: s.products.id })
       .from(s.products)
@@ -782,6 +784,8 @@ export class ProductService {
         and(
           ne(s.products.id, productId),
           eq(s.products.status, 'publish'),
+          inArray(s.products.catalogVisibility, ['visible', 'catalog']),
+          hideSoldOut ? ne(s.products.stockStatus, 'outofstock') : undefined,
           or(inArray(s.products.id, byCategory), inArray(s.products.id, byTag)),
         ),
       )
