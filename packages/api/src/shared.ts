@@ -3,9 +3,18 @@ import { SpcndError } from '@spacendigital/core';
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
 
+export interface Shopper {
+  /** Their cart, for `core.cart`. */
+  cartId: string;
+  /** Null for a guest. */
+  customerId: number | null;
+}
+
 /** Shared context: every router receives the core kernel. */
 export interface ApiEnv {
   Variables: {
+    /** On store routes; read it with `shopperOf`. */
+    shopper: () => Promise<Shopper>;
     core: SpcndCore;
   };
 }
