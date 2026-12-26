@@ -1,4 +1,5 @@
 import { defineEvent, defineFilter } from '@spacendigital/plugin-system';
+import type { SQL } from 'drizzle-orm';
 import type {
   Coupon,
   Customer,
@@ -356,6 +357,11 @@ export const filterApplyBaseTaxForLocalPickup = defineFilter<boolean, []>(
 export const filterLocalPickupMethods = defineFilter<string[], []>('shipping.local_pickup_methods');
 
 export const filterCouponIsValid = defineFilter<boolean, [Coupon, unknown]>('coupon.is_valid');
+/**
+ * Leave coupons out of the list, like those that a plugin makes by the thousand: add a
+ * condition on the coupons table. A search still finds them.
+ */
+export const filterCouponList = defineFilter<SQL[], []>('coupon.list');
 export const filterCouponErrorMessage = defineFilter<string, [number, Coupon | null]>(
   'coupon.error_message',
 );

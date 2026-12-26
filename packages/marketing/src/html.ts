@@ -43,19 +43,27 @@ export async function shopUrl(settings: SettingsService): Promise<string> {
   return (await settings.getString('store_url')).replace(/\/+$/, '');
 }
 
-/**
- * A page of one sentence, with a button or a way back to the shop. It needs no script and
- * loads nothing. The form goes to the address that the page itself has.
- */
+export interface PageContent {
+  text: string;
+  /** Sends a form to the address that the page itself has. Without one there's a way back to the shop. */
+  button?: string;
+  code?: { code: string; text: string } | null;
+}
+
+/** A page of one sentence. It needs no script and loads nothing. */
 export async function page(
   settings: SettingsService,
   words: Words,
-  { text, button }: { text: string; button?: string },
+  { text, button, code }: PageContent,
 ): Promise<string> {
   const { main } = await themeOf(settings);
   const next = button
     ? `<form method="post"><button>${escapeHtml(button)}</button></form>`
     : `<p><a href="${escapeHtml(await shopUrl(settings))}/">${escapeHtml(words.backToShop)}</a></p>`;
+  const discount = code
+    ? `<p>${escapeHtml(words.yourCode)}<br><strong>${escapeHtml(code.code)}</strong></p>
+<p>${escapeHtml(code.text)}</p>`
+    : '';
   return `<!doctype html>
 <html lang="${escapeHtml(words.language)}" dir="auto">
 <head>
@@ -70,12 +78,14 @@ main { box-sizing: border-box; max-width: 32rem; width: 100%; padding: 2rem 1.25
 h1 { font-size: 1.5rem; line-height: 1.3; text-wrap: balance; }
 button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0.5rem 1.5rem; border: 1px solid CanvasText; border-radius: 0.5rem; background: ${main}; color: ${textOn(main)}; cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 3px solid CanvasText; outline-offset: 3px; }
+strong { display: inline-block; margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 2px dashed; border-radius: 0.5rem; letter-spacing: 0.03em; user-select: all; }
 a { display: inline-block; padding: 0.75rem; color: inherit; }
 </style>
 </head>
 <body>
 <main>
 <h1>${escapeHtml(text)}</h1>
+${discount}
 ${next}
 </main>
 </body>

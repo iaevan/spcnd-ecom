@@ -22,6 +22,14 @@ export const DEFAULT_WORDS = {
   confirmed: "You're on the list. Thank you!",
   linkTooOld: "This link doesn't work any more. Sign up again to get a new one.",
 
+  yourCode: 'Your discount code:',
+  codeOnce: 'It works once.',
+  /** `{date}` is written the way the language does. */
+  codeUntil: 'It works once, until {date}.',
+  codeMinimum: 'Your order has to be at least {amount}.',
+  codeInCart: "It's in your cart already.",
+  codeEnter: 'Enter it at checkout.',
+
   leaveQuestion: 'Do you want to stop getting offers and news from {shop}?',
   leaveButton: 'Yes, take me off the list',
   left: "You're off the list, and won't get any more offers or news.",
@@ -41,6 +49,14 @@ const KEY = 'marketing';
 const MAX_LENGTH = 1000;
 
 const wrong = (message: string) => new SpcndError(message, 'invalid_marketing_settings', 400);
+
+function isLanguage(text: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(text).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 /** What the owner set, on top of what comes with the package. */
 export class MarketingSettingsStore {
@@ -77,6 +93,9 @@ export class MarketingSettingsStore {
       }
       if (typeof text !== 'string' || text.length > MAX_LENGTH) {
         throw wrong(`"${key}" is a text of at most ${MAX_LENGTH} letters.`);
+      }
+      if (key === 'language' && text.trim() && !isLanguage(text.trim())) {
+        throw wrong('A language looks like "en", "pt-BR" or "ar".');
       }
       if (text.trim()) all[key as keyof Words] = text.trim();
       else delete all[key as keyof Words];

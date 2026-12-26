@@ -1,20 +1,27 @@
 import { addRoutes } from '@spacendigital/api';
 import {
+  COUPON_SERVICE,
   MARKETING_EMAIL_TRANSPORT,
   QUEUE_ADAPTER,
   SCHEDULED_JOBS,
   SETTINGS_SERVICE,
   SPCND_DB,
+  filterCouponList,
   filterPersonalData,
   personalDataErased,
 } from '@spacendigital/core';
 import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
+import { eq, notExists } from 'drizzle-orm';
+import { Codes } from './codes.js';
+import { Displays } from './displays.js';
 import { MailingList, type SignUp } from './mailing-list.js';
 import { SIGN_UPS, marketingRoutes } from './routes.js';
 import { MarketingSettingsStore } from './settings.js';
-import { migrations } from './tables.js';
+import { migrations, tables } from './tables.js';
 
-export type { LogEntry, MailingList, Person } from './mailing-list.js';
+export type { Display } from './displays.js';
+export type { LogEntry, MailingList, Person, PersonRecord } from './mailing-list.js';
+export type { Offer } from './tables.js';
 export { DEFAULT_WORDS, type MarketingSettings, type Words } from './settings.js';
 
 export const MAILING_LIST = createToken<MailingList>('MailingList');
@@ -31,8 +38,10 @@ export const MarketingPlugin = defineSpcndPlugin({
     const settings = container.resolve(SETTINGS_SERVICE);
     const queue = container.resolve(QUEUE_ADAPTER);
     const marketing = new MarketingSettingsStore(settings);
+    const codes = new Codes({ db, settings, coupons: container.resolve(COUPON_SERVICE) });
+    const displays = new Displays(db);
     const transport = () => container.resolve(MARKETING_EMAIL_TRANSPORT);
-    const list = new MailingList({ db, settings, marketing, transport });
+    const list = new MailingList({ db, settings, marketing, codes, transport });
     container.register(MAILING_LIST, list);
 
     queue.process(SIGN_UPS, ({ payload }) => list.signUp(payload as unknown as SignUp));
@@ -41,7 +50,19 @@ export const MarketingPlugin = defineSpcndPlugin({
       schedule: '40 3 * * *',
       run: () => list.forgetUnconfirmed(),
     });
-    addRoutes(host, 'marketing', marketingRoutes({ list, marketing, settings, queue }));
+    addRoutes(
+      host,
+      'marketing',
+      marketingRoutes({ list, displays, codes, marketing, settings, queue }),
+    );
+
+    // Thousands of codes that work once would bury the owner's own coupons.
+    bus.filter(filterCouponList, (conditions) => {
+      const { codes: given } = tables(db);
+      const theirs = eq(given.couponId, db.schema.coupons.id);
+      const one = db.drizzle.select({ id: given.id }).from(given).where(theirs);
+      return [...conditions, notExists(one)];
+    });
 
     bus.filter(filterPersonalData, async (data, { email }) => ({
       ...data,

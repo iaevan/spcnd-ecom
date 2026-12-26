@@ -7,6 +7,22 @@ export type Status = 'waiting' | 'subscribed' | 'left';
 /** Someone asked to join, said yes, or left. */
 export type Action = 'asked' | 'agreed' | 'left';
 
+/** What a display gives to new subscribers. Amounts are like `'10.0000'`. */
+export interface Offer {
+  type: 'percent' | 'fixed_cart';
+  amount: string;
+  freeShipping: boolean;
+  /** What the cart has to come to. */
+  minimumAmount: string | null;
+  /** How long a code works. Null for ever. */
+  daysValid: number | null;
+  excludeSaleItems: boolean;
+  /** Whether it goes together with other codes. */
+  combines: boolean;
+  /** Codes start with this, like `WELCOME`. */
+  prefix: string;
+}
+
 export const tables = describeTables((t) => ({
   /** One line for each address. */
   contacts: t.table(
@@ -39,6 +55,8 @@ export const tables = describeTables((t) => ({
       form: t.text('form', 50).notNull(),
       /** The exact words that stood beside the address. */
       words: t.longText('words').notNull(),
+      /** The display it happened in, if it was one. */
+      displayId: t.ref('display_id'),
       /** The SHA-256 of what the link in the email holds. Only for `asked`. */
       tokenHash: t.text('token_hash', 64),
       createdAt: t.ts('created_at').notNull(),
@@ -46,6 +64,34 @@ export const tables = describeTables((t) => ({
     (c) => [
       t.uniqueIndex('marketing_consents_token_uq').on(c.tokenHash),
       t.index('marketing_consents_contact_idx').on(c.contactId, c.createdAt),
+    ],
+  ),
+  /** What the shop shows to get people on the list. */
+  displays: t.table('marketing_displays', {
+    id: t.id(),
+    /** For the owner. Shoppers don't see it. */
+    name: t.text('name', 50).notNull(),
+    offer: t.json('offer').$type<Offer>(),
+    createdAt: t.ts('created_at').notNull(),
+    changedAt: t.ts('changed_at').notNull(),
+  }),
+  /** The codes that were given out. Each is a coupon of the shop that works once. */
+  codes: t.table(
+    'marketing_codes',
+    {
+      id: t.id(),
+      /** Null when the person asked for their data to be deleted. */
+      contactId: t.ref('contact_id'),
+      displayId: t.ref('display_id').notNull(),
+      couponId: t.ref('coupon_id').notNull(),
+      /** As the person sees it. The coupon has it in lower case. */
+      code: t.text('code', 40).notNull(),
+      createdAt: t.ts('created_at').notNull(),
+    },
+    (c) => [
+      t.uniqueIndex('marketing_codes_coupon_uq').on(c.couponId),
+      t.index('marketing_codes_contact_idx').on(c.contactId),
+      t.index('marketing_codes_display_idx').on(c.displayId),
     ],
   ),
 }));
@@ -86,6 +132,33 @@ CREATE UNIQUE INDEX marketing_consents_token_uq ON marketing_consents (token_has
 --> statement-breakpoint
 CREATE INDEX marketing_consents_contact_idx ON marketing_consents (contact_id, created_at);`,
     },
+    {
+      name: '0002_codes',
+      sql: `CREATE TABLE marketing_displays (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  name text NOT NULL,
+  offer text,
+  created_at text NOT NULL,
+  changed_at text NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE marketing_codes (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  contact_id integer REFERENCES marketing_contacts (id) ON DELETE SET NULL,
+  display_id integer NOT NULL,
+  coupon_id integer NOT NULL,
+  code text NOT NULL,
+  created_at text NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_codes_coupon_uq ON marketing_codes (coupon_id);
+--> statement-breakpoint
+CREATE INDEX marketing_codes_contact_idx ON marketing_codes (contact_id);
+--> statement-breakpoint
+CREATE INDEX marketing_codes_display_idx ON marketing_codes (display_id);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD display_id integer;`,
+    },
   ],
   postgres: [
     {
@@ -119,6 +192,33 @@ CREATE UNIQUE INDEX marketing_consents_token_uq ON marketing_consents (token_has
 --> statement-breakpoint
 CREATE INDEX marketing_consents_contact_idx ON marketing_consents (contact_id, created_at);`,
     },
+    {
+      name: '0002_codes',
+      sql: `CREATE TABLE marketing_displays (
+  id bigserial PRIMARY KEY,
+  name text NOT NULL,
+  offer jsonb,
+  created_at timestamp with time zone NOT NULL,
+  changed_at timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE marketing_codes (
+  id bigserial PRIMARY KEY,
+  contact_id bigint REFERENCES marketing_contacts (id) ON DELETE SET NULL,
+  display_id bigint NOT NULL,
+  coupon_id bigint NOT NULL,
+  code text NOT NULL,
+  created_at timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_codes_coupon_uq ON marketing_codes (coupon_id);
+--> statement-breakpoint
+CREATE INDEX marketing_codes_contact_idx ON marketing_codes (contact_id);
+--> statement-breakpoint
+CREATE INDEX marketing_codes_display_idx ON marketing_codes (display_id);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD display_id bigint;`,
+    },
   ],
   mysql: [
     {
@@ -147,6 +247,31 @@ CREATE TABLE marketing_consents (
   INDEX marketing_consents_contact_idx (contact_id, created_at),
   FOREIGN KEY (contact_id) REFERENCES marketing_contacts (id) ON DELETE CASCADE
 );`,
+    },
+    {
+      name: '0002_codes',
+      sql: `CREATE TABLE marketing_displays (
+  id bigint AUTO_INCREMENT PRIMARY KEY,
+  name varchar(50) NOT NULL,
+  offer json,
+  created_at datetime(3) NOT NULL,
+  changed_at datetime(3) NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE marketing_codes (
+  id bigint AUTO_INCREMENT PRIMARY KEY,
+  contact_id bigint,
+  display_id bigint NOT NULL,
+  coupon_id bigint NOT NULL,
+  code varchar(40) NOT NULL,
+  created_at datetime(3) NOT NULL,
+  UNIQUE INDEX marketing_codes_coupon_uq (coupon_id),
+  INDEX marketing_codes_contact_idx (contact_id),
+  INDEX marketing_codes_display_idx (display_id),
+  FOREIGN KEY (contact_id) REFERENCES marketing_contacts (id) ON DELETE SET NULL
+);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD display_id bigint;`,
     },
   ],
 };

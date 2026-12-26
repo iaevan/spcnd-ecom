@@ -454,6 +454,9 @@ importers:
       '@spacendigital/plugin-system':
         specifier: workspace:*
         version: link:../plugin-system
+      '@spacendigital/types':
+        specifier: workspace:*
+        version: link:../types
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@cloudflare/workers-types@5.20261223.1)(@types/better-sqlite3@7.6.13)(@types/pg@8.23.1)(better-sqlite3@13.2.0)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1)

@@ -100,6 +100,7 @@ describe('what people see', () => {
       { confirm: 'no' },
       { words: { surprise: 'Hello' } },
       { words: { left: 5 } },
+      { words: { language: 'the usual one' } },
       { words: { left: 'a'.repeat(1001) } },
       { words: null },
     ]) {
