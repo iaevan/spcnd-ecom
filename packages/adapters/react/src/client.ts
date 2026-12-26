@@ -3,13 +3,16 @@
  * browse). Framework-free; the hooks in hooks.ts wrap it for React.
  */
 
-import type { ProductChoices, ProductOption } from '@spacendigital/types';
+import type { PriceFormat, ProductChoices, ProductOption } from '@spacendigital/types';
 
 export {
+  type PriceFormat,
   type ProductChoices,
   type VariationChoice,
   canChoose,
   findVariation,
+  formatMinor,
+  formatPrice,
 } from '@spacendigital/types';
 
 export interface StoreCart {
@@ -35,6 +38,8 @@ export interface StoreCart {
   };
   needsShipping: boolean;
   needsPayment: boolean;
+  /** For `formatMinor`. */
+  currency: PriceFormat;
 }
 
 export interface StoreProduct {
@@ -133,6 +138,8 @@ export function createClient(options: SpcndClientOptions = {}) {
     /** The whole address of a picture; the shop gives its own ones without the host. */
     pictureUrl: ({ url }: Pick<StorePicture, 'url'>) =>
       url.startsWith('/') ? `${base}${url}` : url,
+    /** For `formatPrice`, on a page without the cart. */
+    priceFormat: () => request<PriceFormat>('/api/v1/data/currencies/current'),
     products: {
       list: (query: Record<string, string> = {}) =>
         request<StoreProduct[]>(`/api/v1/products?${new URLSearchParams(query)}`),

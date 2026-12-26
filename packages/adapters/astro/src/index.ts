@@ -1,5 +1,7 @@
 import type { Product, ProductDetails, SpcndCore } from '@spacendigital/core';
-import { Money, type ProductChoices } from '@spacendigital/types';
+import type { ProductChoices } from '@spacendigital/types';
+
+export { type PriceFormat, formatMinor, formatPrice, inCurrency } from '@spacendigital/types';
 
 /**
  * Astro integration surface (docs/AGENTS.md §10):
@@ -43,6 +45,8 @@ export function storefront(core: SpcndCore) {
     async choices(product: Product): Promise<ProductChoices | null> {
       return product.type === 'variable' ? core.products.getChoices(product.id) : null;
     },
+    /** How the shop writes its prices, for `Price`, `ProductCard` and `formatPrice`. */
+    priceFormat: () => core.settings.priceFormat(),
     async categories() {
       return core.db.drizzle.select().from(core.db.schema.productCategories);
     },
@@ -76,16 +80,4 @@ export function formatVariation(variation: Record<string, string>): string {
   return Object.entries(variation)
     .map(([name, value]) => `${name}: ${value}`)
     .join(', ');
-}
-
-/** Storefront money formatting for stored fixed-decimal strings. */
-export function formatPrice(value: string | null, symbol = '$'): string {
-  if (value === null || value === '') return '';
-  return `${symbol}${Money.fromDb(value).toFixed(2)}`;
-}
-
-/** Storefront money formatting for integer minor units. */
-export function formatMinor(minor: number, symbol = '$'): string {
-  const sign = minor < 0 ? '-' : '';
-  return `${sign}${symbol}${(Math.abs(minor) / 10000).toFixed(2)}`;
 }

@@ -10,6 +10,7 @@ export const prerender = false;
 const { store, core } = await getApp();
 const product = await store.productBySlug(Astro.params.slug ?? '');
 if (!product) return new Response('Not found', { status: 404 });
+const format = await store.priceFormat();
 const choices = await store.choices(product);
 const details = await store.details(product);
 const description = details.seoDescription || product.shortDescription;
@@ -26,11 +27,11 @@ for (const id of relatedIds) {
   <ProductPictures product={details} />
   <p>{product.shortDescription}</p>
   {choices ? (
-    <OptionPicker productId={product.id} choices={choices} />
+    <OptionPicker productId={product.id} choices={choices} format={format} />
   ) : (
     <Fragment>
       <p style="font-size: 1.3rem;">
-        <Price price={product.price} regularPrice={product.regularPrice} />
+        <Price price={product.price} regularPrice={product.regularPrice} format={format} />
       </p>
       <AddToCartButton productId={product.id} />
     </Fragment>

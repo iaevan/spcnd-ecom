@@ -210,8 +210,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
 
   app.get('/cart', async (c) => {
     const { key } = await session(c);
-    const calculated = await c.get('core').cart.calculate(key);
-    return c.json(serializeCart(calculated));
+    return c.json(await readCart(c.get('core'), key));
   });
 
   app.post('/cart/items', async (c) => {
@@ -224,8 +223,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
       variation?: Record<string, string>;
     };
     const key = await core.cart.addToCart(cartId, body);
-    const calculated = await core.cart.calculate(cartId);
-    return c.json({ key, cart: serializeCart(calculated) }, 201);
+    return c.json({ key, cart: await readCart(core, cartId) }, 201);
   });
 
   app.patch('/cart/items/:key', async (c) => {
@@ -233,14 +231,14 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     const { key: cartId } = await session(c);
     const body = (await c.req.json()) as { quantity: number };
     await core.cart.setQuantity(cartId, c.req.param('key'), body.quantity);
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   app.delete('/cart/items/:key', async (c) => {
     const core = c.get('core');
     const { key: cartId } = await session(c);
     await core.cart.removeItem(cartId, c.req.param('key'));
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   app.post('/cart/coupons', async (c) => {
@@ -248,14 +246,14 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     const { key: cartId } = await session(c);
     const body = (await c.req.json()) as { code: string };
     await core.cart.applyCoupon(cartId, body.code);
-    return c.json(serializeCart(await core.cart.calculate(cartId)), 201);
+    return c.json(await readCart(core, cartId), 201);
   });
 
   app.delete('/cart/coupons/:code', async (c) => {
     const core = c.get('core');
     const { key: cartId } = await session(c);
     await core.cart.removeCoupon(cartId, c.req.param('code'));
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   // --- Checkout ---------------------------------------------------------------
@@ -373,9 +371,8 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
   return app;
 }
 
-function serializeCart(
-  calculated: Awaited<ReturnType<import('@spacendigital/core').CartService['calculate']>>,
-) {
+async function readCart(core: SpcndCore, cartId: string) {
+  const calculated = await core.cart.calculate(cartId);
   return {
     items: calculated.lines.map((line) => ({
       key: line.key,
@@ -398,5 +395,6 @@ function serializeCart(
     },
     needsShipping: calculated.needsShipping,
     needsPayment: calculated.needsPayment,
+    currency: await core.settings.priceFormat(),
   };
 }

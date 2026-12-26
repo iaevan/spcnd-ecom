@@ -26,6 +26,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@spacendigital/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       '@spacendigital/ui':
         specifier: workspace:*
         version: link:../../packages/ui
