@@ -1,4 +1,5 @@
 import type {
+  GatewayRefund,
   Order,
   PaymentContext,
   PaymentGatewayInfo,
@@ -99,7 +100,7 @@ export class GatewayPaymentService implements PaymentService {
     order: Order,
     amountMinor: number,
     reason?: string,
-  ): Promise<{ ok: boolean; message?: string }> {
+  ): Promise<{ ok: boolean; message?: string; unanswered?: boolean; sent?: GatewayRefund }> {
     const gateway = this.gateways.get(gatewayId);
     if (!gateway?.refund || !gateway.supports.includes('refunds')) {
       return {
@@ -107,15 +108,24 @@ export class GatewayPaymentService implements PaymentService {
         message: `Gateway "${gatewayId}" does not support automatic refunds; refund manually.`,
       };
     }
-    const result = await gateway.refund(order, amountMinor, reason, this.deps);
+    const { orders } = this.deps;
+    const sent = await orders.openGatewayRefund(order.id, amountMinor, reason);
+    const result = await gateway.refund(order, amountMinor, sent.reason, this.deps, sent);
+    if (result.unanswered) {
+      if (!sent.retried && result.message) {
+        await orders.addNote(order.id, result.message, 'system');
+      }
+    } else if (!result.ok) {
+      await orders.dropGatewayRefund(order.id, sent);
+    }
     if (result.ok) {
-      await this.deps.orders.addNote(
+      await orders.addNote(
         order.id,
         `Refunded via ${gateway.methodTitle}${result.refundId ? ` (refund ${result.refundId})` : ''}.`,
         'system',
       );
     }
-    return result;
+    return { ...result, sent };
   }
 
   async supports(gatewayId: string, feature: string): Promise<boolean> {

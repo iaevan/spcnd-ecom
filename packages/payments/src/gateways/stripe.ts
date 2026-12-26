@@ -1,4 +1,5 @@
 import {
+  type GatewayRefund,
   type Order,
   type PaymentContext,
   type PaymentResult,
@@ -10,7 +11,10 @@ import { and, eq } from 'drizzle-orm';
 import {
   type GatewayDeps,
   type PaymentGateway,
+  ProviderError,
   type RefundResult,
+  ask,
+  failedRefund,
   getOrderMeta,
   setOrderMeta,
   toSmallestUnit,
@@ -49,6 +53,12 @@ export interface StripeGatewayOptions {
   fetch?: typeof fetch;
   title?: string;
   description?: string;
+}
+
+interface StripeRefund {
+  id: string;
+  status: string;
+  metadata?: Record<string, string>;
 }
 
 interface StripeIntent {
@@ -121,7 +131,7 @@ export class StripeGateway implements PaymentGateway {
     for (const [k, v] of Object.entries(params)) if (v !== undefined) body.append(k, String(v));
     const doFetch = this.options.fetch ?? fetch;
     const url = `${this.options.apiBase ?? 'https://api.stripe.com'}${path}`;
-    const res = await doFetch(method === 'GET' ? `${url}?${body}` : url, {
+    const res = await ask(doFetch, method === 'GET' ? `${url}?${body}` : url, {
       method,
       headers: {
         Authorization: `Bearer ${this.options.secretKey}`,
@@ -133,7 +143,8 @@ export class StripeGateway implements PaymentGateway {
     });
     const json = (await res.json().catch(() => ({}))) as T & StripeError;
     if (!res.ok) {
-      throw new Error(json.error?.message ?? `Stripe request failed (${res.status})`);
+      const message = json.error?.message ?? `Stripe request failed (${res.status})`;
+      throw new ProviderError(message, res.status);
     }
     return json;
   }
@@ -320,26 +331,45 @@ export class StripeGateway implements PaymentGateway {
     amountMinor: number,
     reason: string | undefined,
     deps: GatewayDeps,
+    sent: GatewayRefund,
   ): Promise<RefundResult> {
     const intentId = order.transactionId || (await getOrderMeta(deps.db, order.id, META_INTENT));
     if (!intentId) return { ok: false, message: 'No Stripe payment found for this order.' };
     const decimals = STRIPE_ZERO_DECIMAL.includes(order.currency.toUpperCase()) ? 0 : 2;
     const amount = toSmallestUnit(Money.fromMinor(amountMinor).toDbString(), decimals);
     try {
-      const refund = await this.call<{ id: string; status: string }>(
-        '/v1/refunds',
-        {
-          payment_intent: intentId,
-          amount,
-          'metadata[order_id]': order.id,
-          'metadata[reason]': reason,
-        },
-        `spcnd-refund-${order.id}-${amount}-${Date.now()}`,
-      );
-      return { ok: refund.status !== 'failed', refundId: refund.id };
+      const refund =
+        (sent.retried ? await this.findRefund(intentId, sent.key) : undefined) ??
+        (await this.call<StripeRefund>(
+          '/v1/refunds',
+          {
+            payment_intent: intentId,
+            amount,
+            'metadata[order_id]': order.id,
+            'metadata[reason]': reason,
+            'metadata[refund_key]': sent.key,
+          },
+          `spcnd-refund-${sent.key}`,
+        ));
+      const ok = refund.status !== 'failed' && refund.status !== 'canceled';
+      return { ok, refundId: refund.id };
     } catch (err) {
-      return { ok: false, message: (err as Error).message };
+      return failedRefund('Stripe', err, sent);
     }
+  }
+
+  /**
+   * Stripe may forget an idempotency key after a day, and until then it repeats
+   * a server error even if the refund was made. So look before sending again.
+   */
+  private async findRefund(intentId: string, key: string): Promise<StripeRefund | undefined> {
+    const { data } = await this.call<{ data: StripeRefund[] }>(
+      '/v1/refunds',
+      { payment_intent: intentId, limit: 100 },
+      undefined,
+      'GET',
+    );
+    return data.find((refund) => refund.metadata?.refund_key === key);
   }
 
   async webhook(request: Request, deps: GatewayDeps): Promise<Response> {

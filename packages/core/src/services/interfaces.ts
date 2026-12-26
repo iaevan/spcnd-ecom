@@ -3,6 +3,7 @@ import type { createToken } from '@spacendigital/plugin-system';
 import { createToken as token } from '@spacendigital/plugin-system';
 import type { Address } from '@spacendigital/types';
 import type { Order } from '../entities.js';
+import type { GatewayRefund } from '../orders/gateway-refunds.js';
 
 /**
  * Service interfaces owned by core (docs/AGENTS.md §3.1): checkout, cart and
@@ -139,12 +140,22 @@ export interface PaymentService {
     order: Order,
     body: Record<string, unknown>,
   ): Promise<PaymentResult>;
+  /**
+   * Send money back through the gateway. When it is `ok`, record it with
+   * `OrderService.createRefund(orderId, input, sent)`, which also settles `sent`.
+   */
   processRefund(
     gatewayId: string,
     order: Order,
     amountMinor: number,
     reason?: string,
-  ): Promise<{ ok: boolean; message?: string }>;
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    /** The gateway may have sent the money. Asking for the same refund again is safe. */
+    unanswered?: boolean;
+    sent?: GatewayRefund;
+  }>;
   supports(gatewayId: string, feature: string): Promise<boolean>;
 }
 

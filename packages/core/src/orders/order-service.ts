@@ -68,7 +68,13 @@ import {
 } from '../events.js';
 import type { AnalyticsSync, TaxLocation, TaxService } from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
-import { generateOrderKey, nowIso } from '../utils.js';
+import { generateOrderKey, nowIso, randomString } from '../utils.js';
+import {
+  type GatewayRefund,
+  closeGatewayRefund,
+  findOpenGatewayRefund,
+  lockOrder,
+} from './gateway-refunds.js';
 import { findShortage, holdStock, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
@@ -1051,22 +1057,79 @@ export class OrderService {
     return { amountMinor, alreadyRefunded };
   }
 
-  async createRefund(orderId: number, input: CreateRefundInput): Promise<OrderRefund> {
+  /**
+   * Write down that the gateway is about to be asked for this refund. When an
+   * earlier one never got an answer, that one comes back to be tried again,
+   * and any other amount is refused until it is settled.
+   */
+  async openGatewayRefund(
+    orderId: number,
+    amountMinor: number,
+    reason?: string,
+  ): Promise<GatewayRefund> {
+    const isNew = await this.recordEvent(orderId, 'gateway_refund_open', {
+      key: randomString(32),
+      amountMinor,
+      reason,
+    });
+    const open = await findOpenGatewayRefund(this.deps.db, orderId);
+    if (open?.amountMinor === amountMinor) return { ...open, retried: !isNew };
+    throw new SpcndError(
+      open
+        ? `The payment gateway never answered a refund of ${Money.fromMinor(open.amountMinor).toFixed(2)} on this order. Send that amount again to find out what happened. It can't be paid twice.`
+        : 'Another refund of this order has just finished. Look at the list before sending more.',
+      'refund_unanswered',
+      409,
+    );
+  }
+
+  /** The gateway refused the refund: no money moved, so the next one starts afresh. */
+  async dropGatewayRefund(orderId: number, sent: GatewayRefund): Promise<void> {
+    await this.deps.db.transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const open = await findOpenGatewayRefund(tx, orderId);
+      if (open?.key === sent.key) await closeGatewayRefund(tx, orderId);
+    });
+  }
+
+  /**
+   * Record a refund. `sent` is the gateway refund that paid it out: it is
+   * recorded once, however often the gateway confirms it.
+   */
+  async createRefund(
+    orderId: number,
+    input: CreateRefundInput,
+    sent?: GatewayRefund,
+  ): Promise<OrderRefund> {
     const { db, bus } = this.deps;
     const order = await this.get(orderId);
-    const { amountMinor, alreadyRefunded } = await this.checkRefundAmount(order, input.amount);
+    // Money that was paid out has to be recorded, whatever was refunded meanwhile.
+    const { amountMinor, alreadyRefunded } = sent
+      ? {
+          amountMinor: sent.amountMinor,
+          alreadyRefunded: await this.totalRefundedMinor(orderId),
+        }
+      : await this.checkRefundAmount(order, input.amount);
 
-    const refund = await db.transaction(async (tx) => {
+    const { refund, recordedBefore } = await db.transaction(async (tx) => {
       const s = tx.schema;
-      await tx.drizzle.insert(s.orderRefunds).values({
-        orderId,
-        amount: minorToDb(amountMinor),
-        reason: input.reason ?? null,
-        refundedBy: input.refundedBy ?? null,
-        refundedPayment: input.refundedPayment ?? false,
-        lineItems: input.lineItems ?? [],
-        dateCreated: nowIso(),
-      });
+      await lockOrder(tx, orderId);
+      const open = await findOpenGatewayRefund(tx, orderId);
+      const recordedBefore = sent !== undefined && open?.key !== sent.key;
+      // Recording an unanswered refund by hand settles it too.
+      const settles = sent ? !recordedBefore : open?.amountMinor === amountMinor;
+      if (settles) await closeGatewayRefund(tx, orderId);
+      if (!recordedBefore) {
+        await tx.drizzle.insert(s.orderRefunds).values({
+          orderId,
+          amount: minorToDb(amountMinor),
+          reason: input.reason ?? null,
+          refundedBy: input.refundedBy ?? null,
+          refundedPayment: input.refundedPayment ?? false,
+          lineItems: input.lineItems ?? [],
+          dateCreated: nowIso(),
+        });
+      }
       const rows = await tx.drizzle
         .select()
         .from(s.orderRefunds)
@@ -1075,8 +1138,9 @@ export class OrderService {
         .limit(1);
       const row = rows[0];
       if (!row) throw new SpcndError('Refund insert failed', 'refund_insert_failed', 500);
-      return row;
+      return { refund: row, recordedBefore };
     });
+    if (recordedBefore) return refund;
 
     if (input.restock && input.lineItems?.length) {
       const items = await this.getItems(orderId, ['line_item']);
