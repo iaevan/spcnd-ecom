@@ -1,18 +1,11 @@
-import {
-  Button,
-  Card,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  Table,
-  moneyString,
-} from '@spacendigital/ui';
+import { Button, Card, EmptyState, Field, Input, Select, Table } from '@spacendigital/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type CouponRow, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 export function CouponsPage() {
+  const { price } = useMoney();
   const queryClient = useQueryClient();
   const coupons = useQuery({
     queryKey: ['coupons'],
@@ -83,7 +76,7 @@ export function CouponsPage() {
                 <td className="px-3 py-2 font-mono font-medium">{c.code}</td>
                 <td className="px-3 py-2 text-zinc-500">{c.discountType}</td>
                 <td className="px-3 py-2">
-                  {c.discountType === 'percent' ? `${Number(c.amount)}%` : moneyString(c.amount)}
+                  {c.discountType === 'percent' ? `${Number(c.amount)}%` : price(c.amount)}
                 </td>
                 <td className="px-3 py-2">
                   {c.usageCount}

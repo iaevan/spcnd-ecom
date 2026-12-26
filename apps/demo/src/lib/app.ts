@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { storefront } from '@spacendigital/astro';
+import { DISPLAYS, MarketingPlugin } from '@spacendigital/marketing';
 import type { Hono } from 'hono';
 import {
   type PaymentGateway,
@@ -14,6 +15,7 @@ import {
   randomString,
   sqlite,
 } from 'spcnd-ecom';
+import { localMedia } from 'spcnd-ecom/node';
 import seed from '../../seed.json';
 
 /**
@@ -70,6 +72,22 @@ async function repairPlaceholderPasswords(app: SpcndApp, adminPassword: string):
   return adminSet;
 }
 
+/** A seed file holds simple products only, so the hoodie gets its colours and sizes here. */
+async function giveHoodieOptions({ core }: SpcndApp): Promise<void> {
+  const hoodie = await core.products.getBySlug('orbit-hoodie');
+  if (!hoodie || hoodie.type !== 'simple') return;
+  await core.products.update(hoodie.id, {
+    options: [
+      { name: 'Colour', values: ['Rust', 'Black'] },
+      { name: 'Size', values: ['S', 'M', 'L'] },
+    ],
+    variations: [
+      { attributes: { Colour: 'Rust', Size: 'S' }, stockStatus: 'outofstock' },
+      { attributes: { Colour: 'Black', Size: 'L' }, regularPrice: '62.0000', salePrice: null },
+    ],
+  });
+}
+
 async function boot(): Promise<DemoApp> {
   const dataDir = resolve(process.cwd(), '.data');
   mkdirSync(dataDir, { recursive: true });
@@ -99,9 +117,20 @@ async function boot(): Promise<DemoApp> {
     seed: demoSeed(adminPassword),
     secret: process.env.SPCND_SECRET ?? 'spcnd-demo-dev-secret-change-me',
     siteUrl: storeUrl,
+    mediaAdapter: localMedia(process.env.SPCND_MEDIA_DIR ?? resolve(dataDir, 'media')),
     payments: { gateways },
+    plugins: [MarketingPlugin],
     api: { secureCookies: storeUrl.startsWith('https://') },
   });
+  if (firstBoot) {
+    await giveHoodieOptions(app);
+    await app.core.container.resolve(DISPLAYS).create({
+      name: 'Footer',
+      live: true,
+      words: { title: '10% off your first order' },
+      offer: { type: 'percent', amount: '10', prefix: 'WELCOME', daysValid: 30 },
+    });
+  }
   const repaired = await repairPlaceholderPasswords(app, adminPassword);
   if (!fromEnv && (firstBoot || repaired)) {
     console.log(

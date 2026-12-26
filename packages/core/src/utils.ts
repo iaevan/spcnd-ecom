@@ -1,13 +1,16 @@
 /** Edge-safe utilities — no Node imports (docs/AGENTS.md non-negotiable #8). */
 
+/** A name as it goes in a web address, in whatever alphabet it's written. */
 export function slugify(input: string): string {
-  return input
+  const words = input
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 200);
+    // é becomes e. Other alphabets need their marks: they are vowels in Bangla.
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu);
+  return [...(words ?? []).join('-')].slice(0, 200).join('');
 }
 
 /** Stable non-cryptographic 32-hex-char hash (FNV-1a based, md5-shaped). */

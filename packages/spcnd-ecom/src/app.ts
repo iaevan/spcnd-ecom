@@ -5,7 +5,7 @@ import {
   type AuthPluginOptions,
   type AuthService,
   createAuthPlugin,
-  hashPassword,
+  pbkdf2,
 } from '@spacendigital/auth';
 import {
   type EmailTransport,
@@ -39,6 +39,11 @@ export interface SpcndAppConfig
   secret?: string;
   /** Email transport (console by default). */
   email?: EmailTransport;
+  /**
+   * A second one for advertising. Some mail services only take receipts and the
+   * like; and when people mark a newsletter as spam, receipts still arrive.
+   */
+  marketingEmail?: EmailTransport;
   /** Your plugins, set up after the built-ins. */
   plugins?: SpcndPlugin[];
   /**
@@ -78,21 +83,19 @@ function warnIfNoSecret(config: SpcndAppConfig): void {
   }
 }
 
+/** Plugins found in node_modules, when the shop opted in to looking there. */
+async function discovered({ autoDiscoverPlugins }: SpcndAppConfig): Promise<SpcndPlugin[]> {
+  if (!autoDiscoverPlugins) return [];
+  const root = typeof autoDiscoverPlugins === 'object' ? autoDiscoverPlugins.root : undefined;
+  const { discoverPlugins } = await import('@spacendigital/plugin-system/discover');
+  return (await discoverPlugins(root)).map(({ plugin }) => plugin);
+}
+
 export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> {
   warnIfNoSecret(config);
-  const db = 'connect' in config.db ? await config.db.connect() : config.db;
-  if (config.migrate !== false) {
-    const dir = typeof config.migrate === 'object' ? config.migrate.dir : undefined;
-    await migrate(db, dir ? { dir } : undefined);
-  }
-  if (config.seed) {
-    await runSeed(db, config.seed, {
-      hashPassword: (pw) => hashPassword(pw, config.auth?.passwordIterations),
-    });
-  }
 
   const builtins = config.builtinPlugins ?? [
-    ...(config.email ? [provideTransport(config.email)] : []),
+    provideTransport(config.email, config.marketingEmail),
     TaxPlugin,
     ShippingPlugin,
     createPaymentsPlugin(config.payments),
@@ -102,24 +105,26 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
     createAuthPlugin(config.auth),
   ];
 
-  let discoverPlugins: SpcndCoreConfig['discoverPlugins'];
-  if (config.autoDiscoverPlugins) {
-    const root =
-      typeof config.autoDiscoverPlugins === 'object' ? config.autoDiscoverPlugins.root : undefined;
-    discoverPlugins = async () => {
-      const { discoverPlugins: discover } = await import('@spacendigital/plugin-system/discover');
-      return (await discover(root)).map((d) => d.plugin);
-    };
+  const db = 'connect' in config.db ? await config.db.connect() : config.db;
+  const plugins = [...builtins, ...(config.plugins ?? []), ...(await discovered(config))];
+  if (config.migrate !== false) {
+    const dir = typeof config.migrate === 'object' ? config.migrate.dir : undefined;
+    await migrate(db, { dir, plugins });
+  }
+  if (config.seed) {
+    const passwords = config.auth?.passwords ?? pbkdf2(config.auth?.passwordIterations);
+    await runSeed(db, config.seed, { hashPassword: (pw) => passwords.hash(pw) });
   }
 
   const {
     secret,
     email: _email,
-    plugins,
+    plugins: _plugins,
     seed: _seed,
     payments: _p,
     auth: _a,
     api: apiOptions,
+    marketingEmail: _marketing,
     autoDiscoverPlugins: _d,
     builtinPlugins: _b,
     migrate: _m,
@@ -129,8 +134,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
   const core = await createSpcndCore({
     ...coreConfig,
     db,
-    plugins: [...builtins, ...(plugins ?? [])],
-    discoverPlugins,
+    plugins,
     capabilities: coreConfig.capabilities ?? (typeof process !== 'undefined' ? ['node:fs'] : []),
   });
   const auth = core.container.resolve(AUTH_SERVICE);
@@ -142,7 +146,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
       app: app as unknown as Hono,
       createHandler: () => (request: Request) => Promise.resolve(app.fetch(request)),
     },
-    runJobs: () => core.jobs.runDue(0),
+    runJobs: () => core.jobs.runDue(),
     close: () => core.close(),
   };
 }
