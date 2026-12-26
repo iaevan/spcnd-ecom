@@ -25,4 +25,21 @@ order, stock and coupon usage are adjusted once per order, and sessions use a
 signed `customerKey|expiration|expiring|tag` cookie with a 48 hour lifetime.
 Money is handled as integer minor units (`Money` from `@spacendigital/types`).
 
+## A person's data
+
+`core.personalData.export(email)` gives everything the shop keeps about a person, and `erase(email)`
+deletes it. For admins they are at `POST /api/v1/personal-data/export` and `/erase`, with
+`{ "email": "…" }`. Orders stay; whether the name comes off them is a setting,
+`erasure_request_removes_order_data`.
+
+A plugin that keeps something about people answers both:
+
+```ts
+bus.filter(filterPersonalData, async (data, { email }) => ({ ...data, giftNotes: await notesOf(email) }));
+bus.on(personalDataErased, ({ email }) => deleteNotesOf(email));
+```
+
+Deleting is one transaction. If a plugin throws, everything stays and the admin sees an error, so
+that nobody is told their data is gone while a part is left.
+
 Part of [spcnd-ecom](../../README.md).
