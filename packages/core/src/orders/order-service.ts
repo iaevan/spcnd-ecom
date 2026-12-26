@@ -75,7 +75,7 @@ import {
   findOpenGatewayRefund,
   lockOrder,
 } from './gateway-refunds.js';
-import { findShortage, holdStock, releaseHeldStock, stockNeeds } from './stock-holds.js';
+import { findShortage, holdStock, lockItems, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
   status?: OrderStatus;
@@ -244,7 +244,7 @@ export class OrderService {
     cart: CalculatedCart,
     input: CreateOrderInput & { resumeOrderId?: number },
   ): Promise<Order> {
-    const { db, bus, settings } = this.deps;
+    const { db, bus, customers, settings } = this.deps;
     const currency = input.currency ?? (await settings.getString('currency'));
     const status =
       input.status ??
@@ -263,6 +263,11 @@ export class OrderService {
 
     const created = await db.transaction(async (tx) => {
       const s = tx.schema;
+      // The order, then the customer, then the stock, as settle does, or two
+      // orders could each wait for something that the other one holds.
+      if (previous) await lockOrder(tx, previous.id);
+      if (input.customerId) await customers.lock(tx, input.customerId);
+      await lockItems(tx, cart.lines);
       // Returned, not thrown: nothing is written yet, and on SQLite a rollback
       // would also undo what other requests write on this connection meanwhile.
       const shortage = await findShortage(tx, needs, previous?.id);
@@ -583,45 +588,65 @@ export class OrderService {
     if (!ORDER_STATUSES.includes(to)) {
       throw new SpcndError(`Invalid order status "${to}"`, 'invalid_order_status');
     }
-    const order = await this.get(id);
-    const from = order.status;
-    if (from === to) return order;
+    const current = await this.get(id);
+    if (current.status === to) return current;
 
-    const patch: Partial<NewOrder> = { status: to, dateModified: nowIso() };
-    if (!order.datePaid && PAID_ORDER_STATUSES.includes(to)) patch.datePaid = nowIso();
-    if (!order.dateCompleted && to === 'completed') patch.dateCompleted = nowIso();
-    await db.drizzle.update(db.schema.orders).set(patch).where(eq(db.schema.orders.id, id));
-    const updated = await this.get(id);
+    const change = await db.transaction(async (tx) => {
+      // Checkout and a payment webhook can both get here; the second one waits
+      // and then finds nothing left to do.
+      await lockOrder(tx, id);
+      const order = await this.get(id);
+      const from = order.status;
+      if (from === to) return null;
+      const patch: Partial<NewOrder> = { status: to, dateModified: nowIso() };
+      if (!order.datePaid && PAID_ORDER_STATUSES.includes(to)) patch.datePaid = nowIso();
+      if (!order.dateCompleted && to === 'completed') patch.dateCompleted = nowIso();
+      await tx.drizzle.update(tx.schema.orders).set(patch).where(eq(tx.schema.orders.id, id));
+      if (!DRAFT_STATUSES.includes(from)) {
+        await this.addNote(
+          id,
+          note
+            ? `Order status changed from ${from} to ${to}. ${note}`
+            : `Order status changed from ${from} to ${to}.`,
+          'system',
+        );
+      }
+      await this.settle(tx, order, to);
+      return { from, updated: await this.get(id) };
+    });
+    if (!change) return this.get(id);
+    const { from, updated } = change;
 
+    // Announced once it is final: an email can't be taken back.
     await bus.emit(orderStatusEvent(to), { orderId: id, order: updated });
-    if (!DRAFT_STATUSES.includes(from)) {
-      await this.addNote(
-        id,
-        note
-          ? `Order status changed from ${from} to ${to}. ${note}`
-          : `Order status changed from ${from} to ${to}.`,
-        'system',
-      );
-    }
     await bus.emit(orderStatusTransitionEvent(from, to), { orderId: id, order: updated });
     await bus.emit(orderStatusChanged, { orderId: id, from, to, order: updated });
     if (VALID_ORDER_STATUSES_FOR_PAYMENT.includes(from) && PAID_ORDER_STATUSES.includes(to)) {
       await bus.emit(orderPaymentStatusChanged, { orderId: id, order: updated });
     }
     if (manual) await bus.emit(orderEditStatus, { orderId: id, status: to });
+    await bus.emit(orderUpdated, updated);
+    return this.get(id);
+  }
 
-    // WC's status-hooked side effects, idempotent via order_events.
+  /**
+   * What a status settles: stock, sales and coupon counts, each once per order
+   * (order_events). Runs in the transaction that writes the status. Apart from
+   * it, a failure in between left a paid order whose stock never went down, and
+   * a second payment webhook found nothing to do.
+   */
+  private async settle(tx: SpcndDb, { id, customerId }: Order, to: OrderStatus): Promise<void> {
+    if (customerId !== null) await this.deps.customers.lock(tx, customerId);
+    await lockItems(tx, await this.getItems(id, ['line_item']));
     if (STOCK_REDUCING_STATUSES.includes(to)) await this.maybeReduceStock(id);
     if (SALES_RECORDING_STATUSES.includes(to)) await this.maybeRecordSales(id);
     if (COUPON_COUNTING_STATUSES.includes(to)) await this.maybeRecordCouponUsage(id);
     if (to === 'cancelled' || to === 'failed') {
       await this.maybeRestoreStock(id);
-      await releaseHeldStock(db, id);
+      await releaseHeldStock(tx, id);
       await this.maybeReverseCouponUsage(id);
     }
-    await db.transaction((tx) => this.updateCustomerTotals(tx, order.customerId));
-    await bus.emit(orderUpdated, updated);
-    return this.get(id);
+    await this.updateCustomerTotals(tx, customerId);
   }
 
   /** After anything that changes what one of a customer's orders adds to their total. */
@@ -1139,6 +1164,7 @@ export class OrderService {
           dateCreated: nowIso(),
         });
         await this.updateCustomerTotals(tx, order.customerId);
+        if (input.restock) await this.restock(tx, orderId, input.lineItems ?? []);
       }
       const rows = await tx.drizzle
         .select()
@@ -1151,21 +1177,6 @@ export class OrderService {
       return { refund: row, recordedBefore };
     });
     if (recordedBefore) return refund;
-
-    if (input.restock && input.lineItems?.length) {
-      const items = await this.getItems(orderId, ['line_item']);
-      const byId = new Map(items.map((i) => [i.id, i]));
-      for (const line of input.lineItems) {
-        const item = byId.get(line.orderItemId);
-        if (item?.productId && line.quantity > 0) {
-          await this.deps.products.restoreStock(
-            item.productId,
-            line.quantity,
-            item.variationId ?? undefined,
-          );
-        }
-      }
-    }
 
     await bus.emit(orderRefundCreated, { refund, order });
     const totalRefunded = alreadyRefunded + amountMinor;
@@ -1181,6 +1192,26 @@ export class OrderService {
       await bus.emit(orderPartiallyRefunded, { orderId, refundId: refund.id });
     }
     return refund;
+  }
+
+  private async restock(
+    tx: SpcndDb,
+    orderId: number,
+    lines: NonNullable<CreateRefundInput['lineItems']>,
+  ): Promise<void> {
+    const items = await this.getItems(orderId, ['line_item']);
+    await lockItems(tx, items);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const line of lines) {
+      const item = byId.get(line.orderItemId);
+      if (item?.productId && line.quantity > 0) {
+        await this.deps.products.restoreStock(
+          item.productId,
+          line.quantity,
+          item.variationId ?? undefined,
+        );
+      }
+    }
   }
 
   // --- Notes ---------------------------------------------------------------

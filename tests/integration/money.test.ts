@@ -71,7 +71,7 @@ for (const db of databases) {
       const redCap = await pay({ productId: cap, variationId: red }, ada);
       const guest = await pay({ productId: mug }, null);
       expect([mugs.total, redCap.total, guest.total]).toEqual(['59.3700', '10.9500', '21.9900']);
-      return { ada, mugs: mugs.id, redCap: redCap.id };
+      return { ada, cap, mugs: mugs.id, redCap: redCap.id };
     }
 
     const spent = async (customerId: number) =>
@@ -89,19 +89,27 @@ for (const db of databases) {
       expect(await spent(ada)).toBe('0.0000');
     });
 
-    it('counts every order of a customer who pays for several at once', async () => {
-      const { cart, customers, orders } = app.core;
-      const { ada } = await sell();
-      const mug = (await app.core.products.getBySlug('mug'))?.id ?? 0;
-      const placed = [];
-      for (let i = 0; i < 8; i++) {
-        await cart.addToCart(`at-once-${i}`, { productId: mug });
-        const calculated = await cart.calculate(`at-once-${i}`);
-        placed.push(await orders.createFromCart(calculated, { billing: BILLING, customerId: ada }));
+    it('counts every order of a customer who places and pays for many at once', async () => {
+      const { cart, customers, orders, products } = app.core;
+      const { ada, cap } = await sell();
+      const sizes: number[] = [];
+      for (const regularPrice of ['1.0000', '2.0000', '3.0000']) {
+        const stock = { manageStock: 'yes', stockQuantity: 100 } as const;
+        sizes.push((await products.createVariation(cap, { regularPrice, ...stock })).id);
       }
-      await Promise.all(placed.map(({ id }) => orders.paymentComplete(id)));
+      // Two dollars and 20 cents each, tax included, on average.
+      const buy = async (i: number) => {
+        await cart.addToCart(`at-once-${i}`, { productId: cap, variationId: sizes[i % 3] });
+        const calculated = await cart.calculate(`at-once-${i}`);
+        const { id } = await orders.createFromCart(calculated, {
+          billing: BILLING,
+          customerId: ada,
+        });
+        await orders.paymentComplete(id);
+      };
+      await Promise.all(Array.from({ length: 30 }, (_, i) => buy(i)));
       const { totalSpent, orderCount } = await customers.get(ada);
-      expect({ totalSpent, orderCount }).toEqual({ totalSpent: '246.2400', orderCount: 10 });
+      expect({ totalSpent, orderCount }).toEqual({ totalSpent: '136.3200', orderCount: 32 });
     });
 
     it('adds up the reports', async () => {
