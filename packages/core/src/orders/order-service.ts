@@ -575,6 +575,45 @@ export class OrderService {
   // --- Status machine ------------------------------------------------------
 
   /**
+   * Cancel the checkout orders nobody paid for within `hold_stock_minutes` (WC
+   * cancel_unpaid_orders); 0 keeps them all. Their stock hold is over by then.
+   * A payment that still comes in counts, as for any cancelled order.
+   */
+  async cancelUnpaid(): Promise<void> {
+    const { db, settings } = this.deps;
+    const minutes = await settings.getInt('hold_stock_minutes');
+    if (minutes <= 0) return;
+    const { orders } = db.schema;
+    const since = new Date(Date.now() - minutes * 60_000).toISOString();
+    const unpaid = await db.drizzle
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.status, 'pending'),
+          eq(orders.createdVia, 'checkout'),
+          lt(orders.dateModified, since),
+        ),
+      );
+    const failures: unknown[] = [];
+    for (const { id } of unpaid) {
+      try {
+        await db.transaction(async (tx) => {
+          // A payment coming in right now waits here, or shows in the status.
+          await lockOrder(tx, id);
+          if ((await this.get(id)).status !== 'pending') return;
+          await this.setStatus(id, 'cancelled', 'Nobody paid for it in time.');
+        });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `${failures.length} unpaid orders were not cancelled`);
+    }
+  }
+
+  /**
    * §2.3 — events fire in the exact documented order. Side-effect one-shots
    * (stock, sales, coupon counts) run guarded by order_events rows.
    */
@@ -621,45 +660,6 @@ export class OrderService {
     }
     await bus.emit(orderUpdated, updated);
     return this.get(id);
-  }
-
-  /**
-   * Cancel the checkout orders nobody paid for within `hold_stock_minutes` (WC
-   * cancel_unpaid_orders); 0 keeps them all. Their stock hold is over by then.
-   * A payment that still comes in counts, as for any cancelled order.
-   */
-  async cancelUnpaid(): Promise<void> {
-    const { db, settings } = this.deps;
-    const minutes = await settings.getInt('hold_stock_minutes');
-    if (minutes <= 0) return;
-    const { orders } = db.schema;
-    const since = new Date(Date.now() - minutes * 60_000).toISOString();
-    const unpaid = await db.drizzle
-      .select({ id: orders.id })
-      .from(orders)
-      .where(
-        and(
-          eq(orders.status, 'pending'),
-          eq(orders.createdVia, 'checkout'),
-          lt(orders.dateModified, since),
-        ),
-      );
-    const failures: unknown[] = [];
-    for (const { id } of unpaid) {
-      try {
-        await db.transaction(async (tx) => {
-          // A payment coming in right now waits here, or shows in the status.
-          await lockOrder(tx, id);
-          if ((await this.get(id)).status !== 'pending') return;
-          await this.setStatus(id, 'cancelled', 'Nobody paid for it in time.');
-        });
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length > 0) {
-      throw new AggregateError(failures, `${failures.length} unpaid orders were not cancelled`);
-    }
   }
 
   /** §2.4 payment_complete. Returns false when the status disallowed it. */
