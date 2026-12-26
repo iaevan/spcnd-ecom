@@ -37,6 +37,8 @@ export async function closeGatewayRefund(db: SpcndDb, orderId: number): Promise<
 
 /** Writing the order back unchanged makes others wait here until the transaction ends. */
 export async function lockOrder(tx: SpcndDb, orderId: number): Promise<void> {
+  // SQLite runs one transaction at a time already.
+  if (tx.dialect === 'sqlite') return;
   const { orders } = tx.schema;
   await tx.drizzle
     .update(orders)

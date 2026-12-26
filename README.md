@@ -41,7 +41,7 @@ export default { fetch: app.api.createHandler() };
 ## What it isn't
 
 - Not a WordPress plugin. There is no PHP runtime.
-- Not a hosted SaaS. You run it on your own Node server (Cloudflare Workers is the v2 goal).
+- Not a hosted SaaS. You run it on your own Node server or your own Cloudflare account.
 - Not a payment processor. It integrates with Stripe, PayPal, Cash on delivery, Bank
   transfer and Cheque.
 
@@ -65,9 +65,11 @@ export default { fetch: app.api.createHandler() };
 | [`@spacendigital/types`](packages/types) | Enums, ids, `Money` |
 | [`@spacendigital/cli`](packages/cli) | `init`, `db`, `admin` commands |
 | [`@spacendigital/astro`](packages/adapters/astro) / [`react`](packages/adapters/react) / [`next`](packages/adapters/next) | Framework adapters (Next is a stub) |
+| [`@spacendigital/cloudflare`](packages/adapters/cloudflare) | Runs a shop on Cloudflare Workers, with its database in a Durable Object |
 | [`@spacendigital/ui`](packages/ui) | Admin UI components |
 | [`apps/admin`](apps/admin) | Admin SPA served at `/spcnd-admin` |
 | [`apps/demo`](apps/demo) | Astro demo store with Playwright tests |
+| [`apps/cloudflare`](apps/cloudflare) | A shop on Cloudflare Workers: API, admin and nightly jobs |
 
 ## Developing
 
