@@ -2,6 +2,8 @@ import AnalyticsPlugin from '@spacendigital/analytics';
 import { AUTH_SERVICE, createAuthPlugin } from '@spacendigital/auth';
 import { createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
+import { StripeGateway, createPaymentsPlugin } from '@spacendigital/payments';
+import type { SpcndPlugin } from '@spacendigital/plugin-system';
 import { describe, expect, it } from 'vitest';
 import { createApi } from '../src/index.js';
 
@@ -11,12 +13,12 @@ const SECRET = 'api-test-secret-0123456789';
  * App with auth wired; `app.request` sends an admin bearer token, `raw` sends
  * nothing (storefront / public calls).
  */
-async function createApp() {
+async function createApp(plugins: SpcndPlugin[] = []) {
   const db = await sqlite(':memory:').connect();
   await migrate(db);
   const core = await createSpcndCore({
     db,
-    plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 })],
+    plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 }), ...plugins],
   });
   const raw = createApi(core, { secret: SECRET, secureCookies: false });
   const auth = core.container.resolve(AUTH_SERVICE);
@@ -148,6 +150,67 @@ describe('api', () => {
     const emptied = (await after.json()) as { items: unknown[] };
     expect(emptied.items).toHaveLength(0);
     await core.close();
+  });
+
+  describe('v1 refunds through the gateway', () => {
+    /** A paid 40.00 Stripe order; `sent` records what a stand-in Stripe was asked to refund. */
+    async function paidWithStripe() {
+      const sent: URLSearchParams[] = [];
+      const fakeStripe = (async (_url: string, init: RequestInit = {}) => {
+        sent.push(new URLSearchParams(String(init.body)));
+        return Response.json({ id: `re_${sent.length}`, status: 'succeeded' });
+      }) as unknown as typeof fetch;
+      const gateway = new StripeGateway({ secretKey: 'sk_test_x', fetch: fakeStripe });
+      const { core, app } = await createApp([createPaymentsPlugin({ gateways: [gateway] })]);
+      const product = await core.products.create({ name: 'R', regularPrice: '40.0000' });
+      const { id } = await core.orders.create({ billing: BILLING, paymentMethod: 'stripe' });
+      await core.orders.addProduct(id, product.id);
+      await core.orders.calculateTotals(id);
+      await core.orders.paymentComplete(id, 'pi_paid');
+      const refund = (body: unknown) => app.request(`/api/v1/orders/${id}/refunds`, json(body));
+      return { core, app, id, sent, refund };
+    }
+
+    it('sends the money back once and marks the refund as paid', async () => {
+      const { core, id, sent, refund } = await paidWithStripe();
+      const response = await refund({ amount: '15', reason: 'damaged', apiRefund: true });
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ amount: '15.0000', refundedPayment: true });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.get('payment_intent')).toBe('pi_paid');
+      expect(sent[0]?.get('amount')).toBe('1500');
+      expect(await core.orders.getRefunds(id)).toHaveLength(1);
+      await core.close();
+    });
+
+    it('refuses more than is left before any money moves', async () => {
+      const { core, id, sent, refund } = await paidWithStripe();
+      expect((await refund({ amount: '30', apiRefund: true })).status).toBe(201);
+      const tooMuch = await refund({ amount: '20', apiRefund: true });
+      expect(tooMuch.status).toBe(400);
+      expect(((await tooMuch.json()) as { code: string }).code).toBe('invalid_refund_amount');
+      expect(sent).toHaveLength(1);
+      expect(await core.orders.getRefunds(id)).toHaveLength(1);
+      await core.close();
+    });
+
+    it('records a refund without moving money when apiRefund is left out', async () => {
+      const { core, sent, refund } = await paidWithStripe();
+      const response = await refund({ amount: '15' });
+      expect(await response.json()).toMatchObject({ refundedPayment: false });
+      expect(sent).toHaveLength(0);
+      await core.close();
+    });
+
+    it('tells the admin which orders the gateway can refund', async () => {
+      const { core, app, id } = await paidWithStripe();
+      const offline = await core.orders.create({ billing: BILLING, paymentMethod: 'cod' });
+      const detail = async (orderId: number) =>
+        (await app.request(`/api/v1/orders/${orderId}`)).json();
+      expect(await detail(id)).toMatchObject({ gatewayRefunds: true });
+      expect(await detail(offline.id)).toMatchObject({ gatewayRefunds: false });
+      await core.close();
+    });
   });
 
   it('v1 orders: status transitions, refunds, reports read the flow', async () => {
