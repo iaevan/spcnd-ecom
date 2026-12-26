@@ -1,14 +1,22 @@
-import { EMAIL_TRANSPORT, type SpcndCore, createSpcndCore } from '@spacendigital/core';
+import {
+  EMAIL_TRANSPORT,
+  type EmailTransport,
+  type Logger,
+  type SpcndCore,
+  createSpcndCore,
+  resetPasswordNotification,
+} from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import { describe, expect, it } from 'vitest';
 import EmailPlugin, { EMAIL_TEMPLATES } from '../src/index.js';
 import { ConsoleTransport } from '../src/transports.js';
 
-async function createCore(transport: ConsoleTransport): Promise<SpcndCore> {
+async function createCore(transport: EmailTransport, logger?: Logger): Promise<SpcndCore> {
   const db = await sqlite(':memory:').connect();
   await migrate(db);
   return createSpcndCore({
     db,
+    logger,
     plugins: [
       {
         id: 'test/transport',
@@ -20,6 +28,28 @@ async function createCore(transport: ConsoleTransport): Promise<SpcndCore> {
       EmailPlugin,
     ],
   });
+}
+
+/** An email provider that is down. */
+const DOWN: EmailTransport = {
+  async send() {
+    throw new Error('provider said: 503 for ada@example.com');
+  },
+};
+
+function recordingLogger() {
+  const errors: string[] = [];
+  const quiet = () => {};
+  const logger: Logger = {
+    log: quiet,
+    debug: quiet,
+    info: quiet,
+    warn: quiet,
+    error: (message) => {
+      errors.push(message);
+    },
+  };
+  return { logger, errors };
 }
 
 const BILLING = {
@@ -101,5 +131,71 @@ describe('email package', () => {
     expect(mail?.html).toContain('Nia');
     expect(mail?.subject).toMatch(/account has been created/);
     await core.close();
+  });
+
+  describe('when the email provider is down', () => {
+    it('checkout still finishes: stock, sales and cart are all settled', async () => {
+      const { logger, errors } = recordingLogger();
+      const core = await createCore(DOWN, logger);
+      await core.settings.set('merchant_email', 'owner@store.test');
+      const product = await core.products.create({
+        name: 'Widget',
+        regularPrice: '25.0000',
+        manageStock: true,
+        stockQuantity: 5,
+      });
+      await core.cart.addToCart('down1', { productId: product.id, quantity: 2 });
+
+      const { result, order } = await core.checkout.processCheckout('down1', {
+        billing: BILLING,
+        paymentMethod: 'cod',
+      });
+
+      expect(result).toBe('success');
+      expect(order.status).toBe('processing');
+      const after = await core.products.get(product.id);
+      expect(after.stockQuantity).toBe(3);
+      expect(after.totalSales).toBe(2);
+      expect(await core.cart.isEmpty('down1')).toBe(true);
+      expect(errors.some((line) => line.includes('customer_processing_order'))).toBe(true);
+      await core.close();
+    });
+
+    it('leaves a system note on the order without the provider error', async () => {
+      const core = await createCore(DOWN, recordingLogger().logger);
+      const order = await core.orders.create({ billing: { email: 'x@y.z' } });
+      await core.orders.setStatus(order.id, 'processing');
+      const notes = await core.orders.getNotes(order.id);
+      const unsent = notes.find((n) => n.note.includes('"customer_processing_order"'));
+      expect(unsent?.type).toBe('system');
+      expect(unsent?.note).toContain('could not be sent');
+      expect(notes.some((n) => n.note.includes('503'))).toBe(false);
+      await core.close();
+    });
+
+    it('a refund is recorded once and does not fail', async () => {
+      const core = await createCore(DOWN, recordingLogger().logger);
+      const product = await core.products.create({ name: 'Widget', regularPrice: '25.0000' });
+      await core.cart.addToCart('down2', { productId: product.id });
+      const { order } = await core.checkout.processCheckout('down2', {
+        billing: BILLING,
+        paymentMethod: 'cod',
+      });
+      await core.orders.createRefund(order.id, { amount: '10.0000' });
+      await core.orders.createRefund(order.id, { amount: '15.0000' });
+      expect(await core.orders.getRefunds(order.id)).toHaveLength(2);
+      expect((await core.orders.get(order.id)).status).toBe('refunded');
+      await core.close();
+    });
+
+    it('sign-up and password reset do not fail', async () => {
+      const core = await createCore(DOWN, recordingLogger().logger);
+      const customer = await core.customers.create({ email: 'new@user.io', firstName: 'Nia' });
+      expect(customer.id).toBeGreaterThan(0);
+      await expect(
+        core.bus.emit(resetPasswordNotification, { customer, resetKey: 'k' }),
+      ).resolves.toBeUndefined();
+      await core.close();
+    });
   });
 });
