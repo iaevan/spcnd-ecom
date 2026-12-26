@@ -83,6 +83,8 @@ export interface ShippingRateQuote {
 
 export interface ShippingService {
   getRatesForPackage(pkg: ShippingPackage): Promise<ShippingRateQuote[]>;
+  /** Whether the shop has set up any way to ship. Without this, it counts as yes. */
+  hasMethods?(): Promise<boolean>;
 }
 
 // --- Payments --------------------------------------------------------------
@@ -169,7 +171,10 @@ export interface EmailMessage {
   cc?: string;
   bcc?: string;
   from?: string;
+  /** Shown to the reader in place of the address. */
   fromName?: string;
+  /** Extra headers, passed on as they are, e.g. `List-Unsubscribe`. */
+  headers?: Record<string, string>;
 }
 
 export interface EmailTransport {
@@ -237,14 +242,20 @@ export interface QueueJob {
   id: number | string;
   queue: string;
   payload: Record<string, unknown>;
+  /** How many times it was tried before. */
   attempts: number;
 }
 
+/**
+ * Work for later. A job runs at least once: when a server dies in the middle of
+ * one, another starts it again, so what must not happen twice (a charge, an email
+ * to a customer) has to be marked as done by the handler itself.
+ */
 export interface QueueAdapter {
   enqueue(queue: string, payload: Record<string, unknown>, delaySeconds?: number): Promise<void>;
   /** Register a handler; the adapter decides polling/consumption strategy. */
   process(queue: string, handler: (job: QueueJob) => Promise<void>): void;
-  /** Drain ready jobs once (used by tests and the in-process adapter). */
+  /** Run what is due now. Left out by queues that have a runner of their own. */
   runPending?(): Promise<number>;
 }
 
@@ -277,6 +288,7 @@ export interface ReviewsService {
     customerId?: number | null;
   }): Promise<number>;
   setStatus(reviewId: number, status: string): Promise<void>;
+  delete(reviewId: number): Promise<void>;
   /** Recompute average_rating / rating_counts / review_count on the product. */
   syncProductRating(productId: number): Promise<void>;
 }
@@ -288,6 +300,11 @@ export const SHIPPING_SERVICE = token<ShippingService>('ShippingService');
 export const PAYMENT_SERVICE = token<PaymentService>('PaymentService');
 export const EMAIL_SERVICE = token<EmailService>('EmailService');
 export const EMAIL_TRANSPORT = token<EmailTransport>('EmailTransport');
+/**
+ * For advertising, which not every mail service takes, and which should not cost
+ * the shop's receipts their good name. The same as EMAIL_TRANSPORT unless set.
+ */
+export const MARKETING_EMAIL_TRANSPORT = token<EmailTransport>('MarketingEmailTransport');
 export const MEDIA_ADAPTER = token<MediaAdapter>('MediaAdapter');
 export const CACHE_ADAPTER = token<CacheAdapter>('CacheAdapter');
 export const SEARCH_ADAPTER = token<SearchAdapter>('SearchAdapter');

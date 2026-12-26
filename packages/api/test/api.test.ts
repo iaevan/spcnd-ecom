@@ -1,44 +1,6 @@
-import AnalyticsPlugin from '@spacendigital/analytics';
-import { AUTH_SERVICE, createAuthPlugin } from '@spacendigital/auth';
-import { createSpcndCore } from '@spacendigital/core';
-import { migrate, sqlite } from '@spacendigital/db';
 import { StripeGateway, createPaymentsPlugin } from '@spacendigital/payments';
-import type { SpcndPlugin } from '@spacendigital/plugin-system';
 import { describe, expect, it } from 'vitest';
-import { createApi } from '../src/index.js';
-
-const SECRET = 'api-test-secret-0123456789';
-
-/**
- * App with auth wired; `app.request` sends an admin bearer token, `raw` sends
- * nothing (storefront / public calls).
- */
-async function createApp(plugins: SpcndPlugin[] = []) {
-  const db = await sqlite(':memory:').connect();
-  await migrate(db);
-  const core = await createSpcndCore({
-    db,
-    plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 }), ...plugins],
-  });
-  const raw = createApi(core, { secret: SECRET, secureCookies: false });
-  const auth = core.container.resolve(AUTH_SERVICE);
-  await auth.register({ email: 'admin@example.com', password: 'admin-password', role: 'admin' });
-  const { token } = await auth.login('admin@example.com', 'admin-password');
-  const app = {
-    request(path: string, init: RequestInit = {}) {
-      const headers = new Headers(init.headers);
-      if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
-      return raw.request(path, { ...init, headers });
-    },
-  };
-  return { core, app, raw, auth };
-}
-
-const json = (body: unknown): RequestInit => ({
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
+import { createApp, json } from './helpers.js';
 
 const BILLING = {
   firstName: 'Ada',
@@ -161,6 +123,7 @@ describe('api', () => {
       const paidOut: { id: string; amount: string; metadata: Record<string, string> }[] = [];
       const answers = new Map<string, { asked: string; status: number; body: unknown }>();
       const running = new Set<string>();
+      let twinArrived = () => {};
       const stripe = {
         paidOut,
         next: 'answer' as
@@ -169,6 +132,8 @@ describe('api', () => {
           | 'refuse'
           | 'refuse and lose the reply'
           | 'too many requests',
+        /** Leave the next refund unanswered until the same one arrives again. */
+        waitForTwin: false,
         forgetKeys: () => answers.clear(),
         fetch: (async (_url: string, init: RequestInit = {}) => {
           if (stripe.next === 'too many requests') {
@@ -179,14 +144,20 @@ describe('api', () => {
           const asked = String(init.body);
           const params = new URLSearchParams(asked);
           const key = new Headers(init.headers).get('Idempotency-Key') ?? '';
-          if (running.has(key)) return Response.json({ error: {} }, { status: 409 });
+          if (running.has(key)) {
+            twinArrived();
+            return Response.json({ error: {} }, { status: 409 });
+          }
           if (answers.has(key) && answers.get(key)?.asked !== asked) {
             const error = { message: 'Same key, different parameters' };
             return Response.json({ error }, { status: 400 });
           }
           if (!answers.has(key)) {
             running.add(key);
-            await new Promise((resolve) => setTimeout(resolve, 5));
+            await new Promise<void>((resolve) => {
+              if (stripe.waitForTwin) twinArrived = resolve;
+              else setTimeout(resolve, 5);
+            });
             running.delete(key);
             const id = `re_${paidOut.length + 1}`;
             const refused = stripe.next.startsWith('refuse');
@@ -306,6 +277,8 @@ describe('api', () => {
     it('pays and records one refund when it is sent twice at the same moment', async () => {
       const { core, stripe, refund, amounts } = await paidWithStripe();
       const body = { amount: '15', apiRefund: true };
+      // On a busy computer one could be done before the other starts, and that is two refunds.
+      stripe.waitForTwin = true;
       const statuses = (await Promise.all([refund(body), refund(body)])).map((r) => r.status);
       expect(statuses).toContain(201);
       expect(stripe.paidOut).toHaveLength(1);

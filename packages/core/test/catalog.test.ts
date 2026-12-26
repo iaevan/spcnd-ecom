@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { productStockSet } from '../src/events.js';
+import type { SpcndCore } from '../src/index.js';
 import { createTestCore, seedCategory, seedProduct } from './helpers.js';
 
 describe('ProductService', () => {
@@ -124,6 +125,23 @@ describe('ProductService', () => {
     await core.close();
   });
 
+  it('suggests only related products that the owner shows in the catalog', async () => {
+    const core = await createTestCore();
+    const catId = await seedCategory(core, 'Hats', 'hats');
+    const seed = (name: string, patch: Parameters<typeof seedProduct>[1] = {}) =>
+      seedProduct(core, { name, categoryIds: [catId], ...patch });
+    const hat = await seed('Hat');
+    const cap = await seed('Cap', { catalogVisibility: 'catalog' });
+    const beret = await seed('Beret', { stockStatus: 'outofstock' });
+    await seed('Only by search', { catalogVisibility: 'search' });
+    await seed('For friends', { catalogVisibility: 'hidden' });
+
+    expect((await core.products.getRelatedIds(hat.id)).sort()).toEqual([cap.id, beret.id]);
+    await core.settings.set('hide_out_of_stock_items', true);
+    expect(await core.products.getRelatedIds(hat.id)).toEqual([cap.id]);
+    await core.close();
+  });
+
   it('looks up by sku across products and variations', async () => {
     const core = await createTestCore();
     const parent = await seedProduct(core, { name: 'V', type: 'variable', regularPrice: null });
@@ -132,6 +150,97 @@ describe('ProductService', () => {
     expect(hit?.product.id).toBe(parent.id);
     expect(hit?.variation?.sku).toBe('VAR-SKU');
     expect(await core.products.getIdBySku('missing')).toBe(0);
+    await core.close();
+  });
+});
+
+describe('variable products', () => {
+  async function lookupOf(core: SpcndCore, productId: number) {
+    const s = core.db.schema.productMetaLookup;
+    return (await core.db.drizzle.select().from(s).where(eq(s.productId, productId)))[0];
+  }
+
+  async function teeInTwoSizes() {
+    const core = await createTestCore();
+    const tee = await seedProduct(core, { name: 'Tee', type: 'variable', regularPrice: null });
+    const small = await core.products.createVariation(tee.id, {
+      regularPrice: '20.0000',
+      attributes: { Size: 'S' },
+    });
+    const large = await core.products.createVariation(tee.id, {
+      regularPrice: '25.0000',
+      attributes: { Size: 'L' },
+    });
+    return { core, tee, small, large };
+  }
+
+  it('keeps its prices when something else about it changes', async () => {
+    const { core, tee } = await teeInTwoSizes();
+    const renamed = await core.products.update(tee.id, { name: 'Nebula Tee' });
+    expect(renamed.price).toBe('20.0000');
+    expect(await core.products.isPurchasable(renamed)).toBe(true);
+    expect(await lookupOf(core, tee.id)).toMatchObject({
+      minPrice: '20.0000',
+      maxPrice: '25.0000',
+    });
+    await core.close();
+  });
+
+  it('keeps its highest price when shared stock is sold', async () => {
+    const { core, tee, small } = await teeInTwoSizes();
+    await core.products.update(tee.id, { manageStock: true, stockQuantity: 10 });
+    await core.products.reduceStock(tee.id, 1, small.id);
+    expect((await core.products.get(tee.id)).stockQuantity).toBe(9);
+    expect(await lookupOf(core, tee.id)).toMatchObject({
+      minPrice: '20.0000',
+      maxPrice: '25.0000',
+    });
+    await core.close();
+  });
+
+  it('is sold out when its shared stock runs out', async () => {
+    const { core, tee, small } = await teeInTwoSizes();
+    await core.products.update(tee.id, { manageStock: true, stockQuantity: 1 });
+    await core.products.reduceStock(tee.id, 1, small.id);
+    expect((await core.products.get(tee.id)).stockStatus).toBe('outofstock');
+    await core.close();
+  });
+
+  it('goes back on sale when a variation is restocked by hand', async () => {
+    const { core, tee, small, large } = await teeInTwoSizes();
+    for (const { id } of [small, large]) {
+      await core.products.updateVariation(id, { manageStock: 'yes', stockQuantity: 0 });
+    }
+    expect((await core.products.get(tee.id)).stockStatus).toBe('outofstock');
+    const restocked = await core.products.updateVariation(small.id, { stockQuantity: 4 });
+    expect(restocked.stockStatus).toBe('instock');
+    expect((await core.products.get(tee.id)).stockStatus).toBe('instock');
+    await core.close();
+  });
+});
+
+describe('stock changed by hand', () => {
+  it('puts a sold out product back on sale, and takes it off again at zero', async () => {
+    const core = await createTestCore();
+    const mug = await seedProduct(core, { manageStock: true, stockQuantity: 1 });
+    await core.products.reduceStock(mug.id, 1);
+    expect((await core.products.get(mug.id)).stockStatus).toBe('outofstock');
+
+    const restocked = await core.products.update(mug.id, { stockQuantity: 10 });
+    expect(restocked.stockStatus).toBe('instock');
+    expect((await core.products.update(mug.id, { stockQuantity: 0 })).stockStatus).toBe(
+      'outofstock',
+    );
+    expect((await core.products.update(mug.id, { backorders: 'yes' })).stockStatus).toBe(
+      'onbackorder',
+    );
+    await core.close();
+  });
+
+  it('counts from the first save', async () => {
+    const core = await createTestCore();
+    const none = await seedProduct(core, { manageStock: true, stockQuantity: 0 });
+    expect(none.stockStatus).toBe('outofstock');
     await core.close();
   });
 });

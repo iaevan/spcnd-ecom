@@ -83,6 +83,17 @@ export class DbShippingService implements ShippingService {
     )) as unknown as ShippingRateQuote[];
   }
 
+  async hasMethods(): Promise<boolean> {
+    const { db } = this.deps;
+    const { shippingZoneMethods: methods } = db.schema;
+    const enabled = await db.drizzle
+      .select({ id: methods.id })
+      .from(methods)
+      .where(eq(methods.isEnabled, true))
+      .limit(1);
+    return enabled.length > 0;
+  }
+
   /**
    * Most-specific-zone resolution. Zones with postcode rules are excluded
    * outright when the destination postcode misses them (WC behavior).

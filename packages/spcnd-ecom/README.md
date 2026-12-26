@@ -20,9 +20,11 @@ Options worth knowing:
 
 - `migrate` (default `true`, or `{ dir }`) and `seed` (a `SeedData` object).
 - `payments: { gateways: [new StripeGateway({ secretKey })] }` adds gateways beside COD, BACS and Cheque.
-- `email: transport` picks how mail is sent (console by default).
+- `email: transport` picks how mail is sent (console by default). `marketingEmail` is a second one, for
+  advertising: some services only take receipts, and those keep arriving when a newsletter is marked as spam.
 - `autoDiscoverPlugins: true` scans `node_modules` for `spcnd-plugin-*` packages (off by default).
-- `node.ts` (`spcnd-ecom/node`) serves the bundled admin SPA from Node.
+- `mediaAdapter: localMedia('./media')` keeps uploaded pictures in a folder. Back it up with the database.
+- `spcnd-ecom/node` has what needs a Node server: `localMedia` and the bundled admin SPA.
 
 The package also ships the `spcnd-ecom` CLI (see `@spacendigital/cli`) and
 re-exports core, db helpers, the plugin API and the WooCommerce compat layer.

@@ -1,18 +1,12 @@
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Input,
-  StatusBadge,
-  Table,
-  moneyString,
-} from '@spacendigital/ui';
+import { Badge, Button, EmptyState, Input, StatusBadge, Table } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type ProductRow, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 export function ProductsPage() {
+  const { price } = useMoney();
   const [search, setSearch] = useState('');
   const products = useQuery({
     queryKey: ['products', search],
@@ -51,7 +45,7 @@ export function ProductsPage() {
                   </Link>
                 </td>
                 <td className="px-3 py-2 text-zinc-500">{p.sku ?? '—'}</td>
-                <td className="px-3 py-2">{moneyString(p.price)}</td>
+                <td className="px-3 py-2">{price(p.price)}</td>
                 <td className="px-3 py-2">
                   <Badge
                     tone={
