@@ -11,7 +11,7 @@ import {
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
-import { AUTH_SERVICE, hashPassword } from '@spacendigital/auth';
+import { AUTH_SERVICE } from '@spacendigital/auth';
 import {
   COUNTRIES,
   CURRENCIES,
@@ -72,7 +72,7 @@ export function storeAdminRoutes() {
     const created = await core.customers.create({
       ...input,
       email: String(input.email ?? ''),
-      passwordHash: password && auth ? await hashPassword(password) : undefined,
+      passwordHash: password && auth ? await auth.passwords.hash(password) : undefined,
     });
     const { passwordHash: _ph, ...customer } = created;
     return c.json(customer, 201);

@@ -1,0 +1,20 @@
+{
+  "name": "@spacendigital/demo-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A spcnd-ecom shop on Cloudflare Workers: API, admin and daily jobs",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@spacendigital/cloudflare": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.177.0"
+  }
+}
