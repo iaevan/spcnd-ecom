@@ -39,6 +39,11 @@ export interface SpcndAppConfig
   secret?: string;
   /** Email transport (console by default). */
   email?: EmailTransport;
+  /**
+   * A second one for advertising. Some mail services only take receipts and the
+   * like; and when people mark a newsletter as spam, receipts still arrive.
+   */
+  marketingEmail?: EmailTransport;
   /** Your plugins, set up after the built-ins. */
   plugins?: SpcndPlugin[];
   /**
@@ -92,7 +97,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
   }
 
   const builtins = config.builtinPlugins ?? [
-    ...(config.email ? [provideTransport(config.email)] : []),
+    provideTransport(config.email, config.marketingEmail),
     TaxPlugin,
     ShippingPlugin,
     createPaymentsPlugin(config.payments),
@@ -120,6 +125,7 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
     payments: _p,
     auth: _a,
     api: apiOptions,
+    marketingEmail: _marketing,
     autoDiscoverPlugins: _d,
     builtinPlugins: _b,
     migrate: _m,

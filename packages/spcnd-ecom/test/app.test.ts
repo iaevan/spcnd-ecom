@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ConsoleTransport, createSpcndApp, sqlite } from '../src/index.js';
+import {
+  ConsoleTransport,
+  MARKETING_EMAIL_TRANSPORT,
+  createSpcndApp,
+  sqlite,
+} from '../src/index.js';
 import { bundledAdminDir, createAdminHandler } from '../src/node.js';
 
 const SEED = {
@@ -115,6 +120,24 @@ describe('createSpcndApp', () => {
 
     expect(await app.runJobs()).toContain('sessions.cleanup');
     await app.close();
+  });
+
+  it('sends advertising another way than receipts, if asked to', async () => {
+    const open = async (marketingEmail?: ConsoleTransport) => {
+      const email = new ConsoleTransport();
+      const { core } = await createSpcndApp({ db: sqlite(':memory:'), email, marketingEmail });
+      await core.customers.create({ email: 'ada@example.com' });
+      const advertising = core.container.resolve(MARKETING_EMAIL_TRANSPORT);
+      const receipts = email.sent.length;
+      await core.close();
+      return { email, advertising, receipts };
+    };
+    const newsletters = new ConsoleTransport();
+    const two = await open(newsletters);
+    expect(two.advertising).toBe(newsletters);
+    expect([two.receipts, newsletters.sent.length]).toEqual([1, 0]);
+    const one = await open();
+    expect(one.advertising).toBe(one.email);
   });
 
   it('refuses to boot without a secret in production', async () => {

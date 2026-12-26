@@ -3,6 +3,7 @@ import {
   EMAIL_TRANSPORT,
   type EmailTransport,
   LOGGER,
+  MARKETING_EMAIL_TRANSPORT,
   ORDER_SERVICE,
   SETTINGS_SERVICE,
   customerCreated,
@@ -46,6 +47,9 @@ export const EmailPlugin = defineSpcndPlugin({
   setup({ bus, container }) {
     if (!container.has(EMAIL_TRANSPORT)) {
       container.register(EMAIL_TRANSPORT, new ConsoleTransport(container.tryResolve(LOGGER)));
+    }
+    if (!container.has(MARKETING_EMAIL_TRANSPORT)) {
+      container.registerFactory(MARKETING_EMAIL_TRANSPORT, (c) => c.resolve(EMAIL_TRANSPORT));
     }
     container.registerFactory(EMAIL_SERVICE, (c) => {
       return new DbEmailService({
@@ -133,13 +137,14 @@ export const EmailPlugin = defineSpcndPlugin({
   },
 });
 
-/** Pre-register a non-default transport before EmailPlugin runs. */
-export function provideTransport(transport: EmailTransport) {
+/** Pre-register a non-default transport before EmailPlugin runs, and one for advertising. */
+export function provideTransport(transport?: EmailTransport, marketing?: EmailTransport) {
   return defineSpcndPlugin({
     id: 'spacendigital/email-transport',
     version: '0.1.0',
     setup({ container }) {
-      container.register(EMAIL_TRANSPORT, transport);
+      if (transport) container.register(EMAIL_TRANSPORT, transport);
+      if (marketing) container.register(MARKETING_EMAIL_TRANSPORT, marketing);
     },
   });
 }
