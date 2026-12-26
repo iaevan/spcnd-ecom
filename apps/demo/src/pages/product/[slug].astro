@@ -1,5 +1,7 @@
 ---
 import AddToCartButton from '@spacendigital/astro/components/AddToCartButton.astro';
+import OptionPicker from '@spacendigital/astro/components/OptionPicker.astro';
+import ProductPictures from '@spacendigital/astro/components/ProductPictures.astro';
 import Price from '@spacendigital/astro/components/Price.astro';
 import Base from '../../layouts/Base.astro';
 import { getApp } from '../../lib/app.js';
@@ -8,6 +10,9 @@ export const prerender = false;
 const { store, core } = await getApp();
 const product = await store.productBySlug(Astro.params.slug ?? '');
 if (!product) return new Response('Not found', { status: 404 });
+const choices = await store.choices(product);
+const details = await store.details(product);
+const description = details.seoDescription || product.shortDescription;
 const relatedIds = await core.products.getRelatedIds(product.id, 4);
 const related = [];
 for (const id of relatedIds) {
@@ -15,18 +20,30 @@ for (const id of relatedIds) {
   if (p) related.push(p);
 }
 ---
-<Base title={`${product.name} — spcnd demo store`}>
+<Base title={`${details.seoTitle || product.name} — spcnd demo store`} description={description}>
   <nav style="font-size: 0.85rem; color: #71717a;"><a href="/shop">Shop</a> / {product.name}</nav>
   <h1 data-testid="product-name">{product.name}</h1>
-  <p style="font-size: 1.3rem;">
-    <Price price={product.price} regularPrice={product.regularPrice} />
-  </p>
+  <ProductPictures product={details} />
   <p>{product.shortDescription}</p>
-  <AddToCartButton productId={product.id} />
+  {choices ? (
+    <OptionPicker productId={product.id} choices={choices} />
+  ) : (
+    <Fragment>
+      <p style="font-size: 1.3rem;">
+        <Price price={product.price} regularPrice={product.regularPrice} />
+      </p>
+      <AddToCartButton productId={product.id} />
+    </Fragment>
+  )}
   <section style="margin-top: 2rem;">
     <h2 style="font-size: 1rem;">Details</h2>
     <p>{product.description}</p>
     {product.sku && <p style="color: #71717a; font-size: 0.85rem;">SKU: {product.sku}</p>}
+    {details.tags.length > 0 && (
+      <p data-testid="product-tags" style="font-size: 0.85rem;">
+        {details.tags.map((tag) => <a href={`/tag/${tag.slug}/`} style="margin-right: 0.75rem;">#{tag.name}</a>)}
+      </p>
+    )}
   </section>
   {related.length > 0 && (
     <section style="margin-top: 2rem;">

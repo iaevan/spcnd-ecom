@@ -3,12 +3,23 @@
  * browse). Framework-free; the hooks in hooks.ts wrap it for React.
  */
 
+import type { ProductChoices, ProductOption } from '@spacendigital/types';
+
+export {
+  type ProductChoices,
+  type VariationChoice,
+  canChoose,
+  findVariation,
+} from '@spacendigital/types';
+
 export interface StoreCart {
   items: {
     key: string;
     productId: number;
     variationId: number | null;
     name: string;
+    /** The chosen options, such as `{ Size: 'L' }`; empty without any. */
+    variation: Record<string, string>;
     quantity: number;
     unitPriceMinor: number;
     totalMinor: number;
@@ -37,6 +48,29 @@ export interface StoreProduct {
   description: string;
   stockStatus: string;
   type: string;
+  /** The cover. `client.pictureUrl` gives its whole address. */
+  image: StorePicture | null;
+  categories: { id: number; name: string; slug: string }[];
+}
+
+export interface StorePicture {
+  id: number;
+  url: string;
+  alt: string | null;
+  width: number | null;
+  height: number | null;
+}
+
+/** One product with everything that belongs on its page. */
+export interface StoreProductDetails extends StoreProduct {
+  images: StorePicture[];
+  options: ProductOption[];
+  tags: { id: number; name: string; slug: string }[];
+  upsellIds: number[];
+  crosssellIds: number[];
+  groupedIds: number[];
+  seoTitle: string;
+  seoDescription: string;
 }
 
 export interface CheckoutPayload {
@@ -96,14 +130,24 @@ export function createClient(options: SpcndClientOptions = {}) {
   }
 
   return {
+    /** The whole address of a picture; the shop gives its own ones without the host. */
+    pictureUrl: ({ url }: Pick<StorePicture, 'url'>) =>
+      url.startsWith('/') ? `${base}${url}` : url,
     products: {
       list: (query: Record<string, string> = {}) =>
         request<StoreProduct[]>(`/api/v1/products?${new URLSearchParams(query)}`),
-      get: (id: number) => request<StoreProduct>(`/api/v1/products/${id}`),
+      get: (id: number) => request<StoreProductDetails>(`/api/v1/products/${id}`),
+      choices: (id: number) => request<ProductChoices>(`/api/v1/products/${id}/choices`),
     },
     cart: {
       get: () => request<StoreCart>('/api/store/cart'),
-      addItem: (input: { productId: number; quantity?: number; variationId?: number }) =>
+      addItem: (input: {
+        productId: number;
+        quantity?: number;
+        variationId?: number;
+        /** The chosen options, for a variation that takes any value of one. */
+        variation?: Record<string, string>;
+      }) =>
         request<{ key: string; cart: StoreCart }>('/api/store/cart/items', {
           method: 'POST',
           body: JSON.stringify(input),

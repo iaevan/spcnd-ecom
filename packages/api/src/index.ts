@@ -13,8 +13,11 @@ import { LoginThrottle, apiKeyRoutes, authRoutes, requireStaff } from './auth.js
 import { type ApiEnv, createRouter, devTrustAllAuth, errorHandler } from './shared.js';
 import { type StorefrontOptions, storefrontRoutes } from './storefront.js';
 import { catalogRoutes } from './v1/catalog.js';
+import { mediaRoutes, pictureFiles } from './v1/media.js';
 import { orderRoutes } from './v1/orders.js';
+import { reviewRoutes } from './v1/reviews.js';
 import { storeAdminRoutes } from './v1/store-admin.js';
+import { taxonomyRoutes } from './v1/taxonomies.js';
 import { createRestV3, ctxFor } from './v3.js';
 
 export { createRestV3 } from './v3.js';
@@ -25,6 +28,7 @@ export {
   apiKeyRoutes,
   authRoutes,
   authenticateRequest,
+  isStaff,
   principalOf,
   requireStaff,
   type Principal,
@@ -46,9 +50,12 @@ export interface CreateApiOptions {
   devTrustAll?: boolean;
 }
 
-/** Catalog reads anyone may make (the storefront and React client use them). */
+/**
+ * Catalog reads anyone may make (the storefront and React client use them).
+ * The routes leave out what only staff may see.
+ */
 const PUBLIC_V1_GET = [
-  /^\/products(\/\d+(\/(variations|related))?)?\/?$/,
+  /^\/products(\/\d+(\/(variations|choices|related))?)?\/?$/,
   /^\/products-categories\/?$/,
   /^\/products-tags\/?$/,
   /^\/products-reviews\/?$/,
@@ -63,6 +70,8 @@ function v1Path(c: Context): string {
 
 function isPublicV1(c: Context): boolean {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return false;
+  const status = c.req.query('status');
+  if (status && status !== 'publish') return false;
   const path = v1Path(c);
   return PUBLIC_V1_GET.some((re) => re.test(path));
 }
@@ -77,6 +86,9 @@ export function createRestV1(options: { devTrustAll?: boolean; throttle?: LoginT
   app.route('/api-keys', apiKeyRoutes());
   app.use('*', options.devTrustAll ? devTrustAllAuth() : requireStaff({ isPublic: isPublicV1 }));
   app.route('/', catalogRoutes());
+  app.route('/', taxonomyRoutes());
+  app.route('/', reviewRoutes());
+  app.route('/', mediaRoutes());
   app.route('/', orderRoutes());
   app.route('/', storeAdminRoutes());
   return app;
@@ -156,6 +168,7 @@ export function createApi(core: SpcndCore, options: CreateApiOptions = {}): Hono
     throttle,
   };
   app.route('/api/store', storefrontRoutes(storefrontOptions));
+  app.route('/api/media', pictureFiles());
   app.route('/api/webhooks', createWebhookRouter());
   app.get('/api/health', (c) => c.json({ ok: true }));
   return app;

@@ -65,6 +65,76 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   expect(report.ordersCount).toBeGreaterThan(0);
 });
 
+test('shopper picks a colour and a size, and gets exactly that', async ({ page }) => {
+  await page.goto('/product/orbit-hoodie');
+  const button = page.getByTestId('add-to-cart');
+  const pick = (value: string) => page.getByRole('radio', { name: value, exact: true });
+  // Opens on the first one there is to buy: Rust in S is sold out.
+  await expect(pick('Rust')).toBeChecked();
+  await expect(pick('M')).toBeChecked();
+  await expect(button).toBeEnabled();
+
+  await page.getByText('S', { exact: true }).click();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Sold out');
+
+  await page.getByText('Black', { exact: true }).click();
+  await page.getByText('L', { exact: true }).click();
+  await expect(page.locator('.spcnd-picker .price')).toContainText('$62.00');
+  await button.click();
+  await expect(button).toHaveText(/Added/);
+
+  await page.goto('/cart');
+  await expect(page.getByTestId('cart-table')).toContainText('Colour: Black, Size: L');
+  await expect(page.getByTestId('cart-table')).toContainText('$62.00');
+});
+
+test('staff upload pictures, and a shopper sees the one of the colour they pick', async ({
+  page,
+}) => {
+  const { request } = page;
+  const login = await request.post('/api/v1/auth/login', {
+    data: { email: 'admin@spcnd.test', password: 'e2e-admin-password' },
+  });
+  const { token } = (await login.json()) as { token: string };
+  const headers = { Authorization: `Bearer ${token}` };
+  const dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const upload = async (name: string) => {
+    const response = await request.post(`/api/v1/media?name=${name}&alt=${name}`, {
+      headers: { ...headers, 'Content-Type': 'image/png' },
+      data: Buffer.from(dot, 'base64'),
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { id: number }).id;
+  };
+  const rust = await upload('Rust hoodie');
+  const black = await upload('Black hoodie');
+
+  const list = await request.get('/api/v1/products?search=hoodie', { headers });
+  const [hoodie] = (await list.json()) as { id: number }[];
+  const variations = ['S', 'M', 'L'].map((Size) => ({
+    attributes: { Colour: 'Black', Size },
+    imageId: black,
+  }));
+  const saved = await request.put(`/api/v1/products/${hoodie?.id}`, {
+    headers,
+    data: { imageId: rust, galleryImageIds: [black], variations },
+  });
+  expect(saved.status()).toBe(200);
+
+  await page.goto('/shop');
+  const cover = page.locator('a[href="/product/orbit-hoodie/"] img');
+  await expect(cover).toHaveJSProperty('naturalWidth', 1);
+  await page.goto('/product/orbit-hoodie');
+  const large = page.locator('.spcnd-pictures > img:visible');
+  await expect(large).toHaveAttribute('alt', 'Rust hoodie');
+  await page.getByText('Black', { exact: true }).click();
+  await expect(large).toHaveAttribute('alt', 'Black hoodie');
+  await page.getByRole('button', { name: 'Rust hoodie' }).click();
+  await expect(large).toHaveAttribute('alt', 'Rust hoodie');
+});
+
 test('admin SPA is served at /spcnd-admin when built', async ({ request }) => {
   const response = await request.get('/spcnd-admin/');
   // 200 with the SPA shell when apps/admin/dist exists.
