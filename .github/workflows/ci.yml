@@ -63,5 +63,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # GitHub's machines have no browser that fits this version of Playwright.
-      - run: pnpm --filter @spacendigital/demo exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @spacendigital/demo exec playwright install --with-deps --only-shell --no-progress chromium
       - run: pnpm test:e2e
