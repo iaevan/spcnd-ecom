@@ -1,4 +1,5 @@
 ---
+import Marketing from '@spacendigital/marketing/astro/Marketing.astro';
 import SignUpForm from '@spacendigital/marketing/astro/SignUpForm.astro';
 import { getApp } from '../lib/app.js';
 
@@ -36,6 +37,7 @@ const { core } = await getApp();
     </style>
   </head>
   <body>
+    <Marketing core={core} />
     <header>
       <a class="brand" href="/shop">spcnd demo store</a>
       <nav>

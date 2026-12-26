@@ -124,7 +124,16 @@ async function boot(): Promise<DemoApp> {
   });
   if (firstBoot) {
     await giveHoodieOptions(app);
-    await app.core.container.resolve(DISPLAYS).create({
+    const displays = app.core.container.resolve(DISPLAYS);
+    await displays.create({
+      name: 'Free shipping',
+      kind: 'bar',
+      live: true,
+      words: { text: 'Free shipping in the US from $50.', button: 'See what we have' },
+      link: '/shop',
+      rules: { never: ['/checkout'] },
+    });
+    await displays.create({
       name: 'Footer',
       live: true,
       words: { title: '10% off your first order' },

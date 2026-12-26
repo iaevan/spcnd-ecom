@@ -1,6 +1,7 @@
 # @spacendigital/marketing
 
-An email list that people join and leave by themselves, with a record of what each of them agreed to.
+An email list that people join and leave by themselves, with a record of what each of them agreed to,
+and a bar across the page for what everyone should know.
 A shop without this package does exactly what it did before.
 
 ```ts
@@ -30,8 +31,8 @@ that nobody confirms is deleted after 30 days. One address gets at most three of
 
 ## The form in the shop's pages
 
-A display is what the shop shows to get people on the list. The owner makes one, says what it says and
-from when to when, and switches it on. The newest one that is on at a place is the one that shows.
+A display is something that the shop shows. The owner makes one, says what it says and from when to
+when, and switches it on. The newest form that is on at a place is the one that shows.
 
 ```http
 POST /api/v1/marketing/displays
@@ -68,10 +69,49 @@ After a sign-up that puts a code in the cart, the page gets the event `spcnd:car
 | In a display | |
 | --- | --- |
 | `name` | For the owner |
-| `place` | Where in the pages: `footer` unless given |
+| `kind` | `form` unless given, or `bar` |
+| `place` | Where in the pages a form stands: `footer` unless given |
 | `live`, `startsAt`, `endsAt` | Whether it's on, and from when to when |
 | `words` | `title`, `text`, `button`, `promise`. What isn't there comes from the settings |
+| `color` | Like `#720eec`. The shop's own unless given. The letters on it turn black or white, whichever is easier to read |
 | `offer` | What a new subscriber gets |
+
+## The bar across the page
+
+One line for free shipping, holiday hours or a sale, with a link if you like:
+
+```http
+POST /api/v1/marketing/displays
+{ "name": "Shipping", "kind": "bar", "live": true, "words": { "text": "Free shipping from $50.", "button": "See what's new" },
+  "link": "/new", "rules": { "never": ["/checkout", "/cart"] } }
+```
+
+```astro
+---
+import Marketing from '@spacendigital/marketing/astro/Marketing.astro';
+---
+<body>
+  <Marketing core={app.core} />
+```
+
+```tsx
+import { Marketing } from '@spacendigital/marketing/react';
+
+<Marketing path={pathname} />
+```
+
+In Astro the bar is at the top and comes with the page, so nothing moves. With React or the script
+above, it lies over the bottom edge instead of pushing the page down, and the page gets that much room
+at its end. Anyone can close it. It then stays away for 30 days, or for the `rememberDays` in the
+settings. The browser keeps the number of the bar and that date for it, and nothing about the person.
+
+| In a bar | |
+| --- | --- |
+| `words` | `text`, and `button` for the words of the link. Without `button`, the whole line is the link |
+| `link` | An address in the shop like `/sale`, or a whole one |
+| `rules` | `only` and `never` are lists of pages. `/blog/*` is every page below `/blog/`. `device` is `phone` or `computer` |
+
+The newest bar that fits the page and the screen shows, never two. Closing it doesn't bring up another.
 
 ## A code for joining
 
@@ -120,8 +160,8 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 | `GET /people` | The list, newest first: `status`, `search`, `page`, `per_page` |
 | `GET /people/{id}` | One person, with everything they agreed to and their codes |
 | `POST /people/{id}/leave` | Take someone off |
-| `GET`, `POST /displays`, and `GET`, `PUT`, `DELETE /displays/{id}` | What gives out codes, with what they sold |
-| `GET`, `PUT /settings` | `confirm`, and `words`: every text that a shopper reads |
+| `GET`, `POST /displays`, and `GET`, `PUT`, `DELETE /displays/{id}` | What the shop shows, with what its codes sold |
+| `GET`, `PUT /settings` | `confirm`, `rememberDays`, and `words`: every text that a shopper reads |
 
 A visitor can send ten sign-ups in ten minutes. That needs `x-forwarded-for`, which the server in front
 of the shop sets. Without it there is no such limit, only the three emails a day for each address.

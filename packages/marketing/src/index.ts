@@ -13,13 +13,16 @@ import {
 } from '@spacendigital/core';
 import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { eq, notExists } from 'drizzle-orm';
+import { barHtml, closedBefore } from './bars.js';
+import { barFor } from './client/index.js';
 import { Codes } from './codes.js';
 import { Displays } from './displays.js';
-import { CSS, formHtml } from './forms.js';
+import { formHtml } from './forms.js';
+import { CSS } from './look.js';
 import { MailingList, type SignUp } from './mailing-list.js';
 import { SIGN_UPS, marketingRoutes } from './routes.js';
 import { MarketingSettingsStore } from './settings.js';
-import { migrations, tables } from './tables.js';
+import { type Rules, migrations, tables } from './tables.js';
 
 export type { Display, Displays } from './displays.js';
 export type { LogEntry, MailingList, Person, PersonRecord } from './mailing-list.js';
@@ -28,14 +31,22 @@ export { DEFAULT_WORDS, type MarketingSettings, type Words } from './settings.js
 
 export const MAILING_LIST = createToken<MailingList>('MailingList');
 export const DISPLAYS = createToken<Displays>('Displays');
-const SIGN_UP_FORM = createToken<(place: string) => Promise<string>>('SignUpForm');
+const PAGES = createToken<{
+  form: (place: string) => Promise<string>;
+  top: (path: string) => Promise<string>;
+}>('MarketingPages');
 
 /**
  * The form that the shop shows at a place now, for a page that the server makes. Empty when
  * there is none, or when the shop doesn't use this package.
  */
 export async function signUpForm(core: SpcndCore, place: string): Promise<string> {
-  return (await core.container.tryResolve(SIGN_UP_FORM)?.(place)) ?? '';
+  return (await core.container.tryResolve(PAGES)?.form(place)) ?? '';
+}
+
+/** What goes at the top of a page: the bar, or nothing. `path` is the page's address in the shop. */
+export async function marketingHtml(core: SpcndCore, path: string): Promise<string> {
+  return (await core.container.tryResolve(PAGES)?.top(path)) ?? '';
 }
 
 /** An email list that people join and leave by themselves. */
@@ -56,10 +67,27 @@ export const MarketingPlugin = defineSpcndPlugin({
     const list = new MailingList({ db, settings, marketing, codes, transport });
     container.register(MAILING_LIST, list);
     container.register(DISPLAYS, displays);
-    container.register(SIGN_UP_FORM, async (place) => {
-      const form = (await displays.shown()).find((display) => display.place === place);
-      if (!form) return '';
-      return `<style>${CSS}</style>${await formHtml(settings, await marketing.words(), form)}`;
+    const style = `<style>${CSS}</style>`;
+    container.register(PAGES, {
+      async form(place) {
+        const form = (await displays.shown()).find(
+          (display) => display.kind === 'form' && display.place === place,
+        );
+        return form ? style + (await formHtml(settings, await marketing.words(), form)) : '';
+      },
+      async top(path) {
+        const shown = await displays.shown();
+        const phone = barFor(shown, path, 'phone');
+        const computer = barFor(shown, path, 'computer');
+        const all = { ...(await marketing.get()), words: await marketing.words() };
+        const html = async (bar: typeof phone, device?: Rules['device']) =>
+          bar ? (await barHtml(settings, all, bar, device)) + closedBefore(bar.id) : '';
+        const bars =
+          phone?.id === computer?.id
+            ? await html(phone)
+            : (await html(phone, 'phone')) + (await html(computer, 'computer'));
+        return bars && style + bars;
+      },
     });
 
     queue.process(SIGN_UPS, ({ payload }) => list.signUp(payload as unknown as SignUp));

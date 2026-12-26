@@ -7,8 +7,11 @@ export type Status = 'waiting' | 'subscribed' | 'left';
 /** Someone asked to join, said yes, or left. */
 export type Action = 'asked' | 'agreed' | 'left';
 
-/** What the shop shows. A form stands in the page, where the shop's theme has a place for it. */
-export type Kind = 'form';
+/**
+ * What the shop shows. A form stands in the page, where the shop's theme has a place for
+ * it. A bar goes across the top.
+ */
+export type Kind = 'form' | 'bar';
 
 /** The owner's own texts. What isn't there comes from the settings. */
 export interface DisplayWords {
@@ -16,6 +19,14 @@ export interface DisplayWords {
   text?: string;
   button?: string;
   promise?: string;
+}
+
+/** Where a bar shows. Pages are addresses in the shop, and `/blog/*` is all below `/blog/`. */
+export interface Rules {
+  only?: string[];
+  never?: string[];
+  /** Both unless given. */
+  device?: 'phone' | 'computer';
 }
 
 /** What a display gives to new subscribers. Amounts are like `'10.0000'`. */
@@ -90,6 +101,11 @@ export const tables = describeTables((t) => ({
     startsAt: t.ts('starts_at'),
     endsAt: t.ts('ends_at'),
     words: t.json('words').$type<DisplayWords>(),
+    /** Where the link in it goes. */
+    link: t.text('link', 500),
+    /** Like `#720eec`. Without one it has the shop's. */
+    color: t.text('color', 7),
+    rules: t.json('rules').$type<Rules>(),
     offer: t.json('offer').$type<Offer>(),
     createdAt: t.ts('created_at').notNull(),
     changedAt: t.ts('changed_at').notNull(),
@@ -192,6 +208,14 @@ ALTER TABLE marketing_displays ADD ends_at text;
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD words text;`,
     },
+    {
+      name: '0004_bars',
+      sql: `ALTER TABLE marketing_displays ADD link text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD color text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD rules text;`,
+    },
   ],
   postgres: [
     {
@@ -266,6 +290,14 @@ ALTER TABLE marketing_displays ADD ends_at timestamp with time zone;
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD words jsonb;`,
     },
+    {
+      name: '0004_bars',
+      sql: `ALTER TABLE marketing_displays ADD link text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD color text;
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD rules jsonb;`,
+    },
   ],
   mysql: [
     {
@@ -333,6 +365,14 @@ ALTER TABLE marketing_displays ADD starts_at datetime(3);
 ALTER TABLE marketing_displays ADD ends_at datetime(3);
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD words json;`,
+    },
+    {
+      name: '0004_bars',
+      sql: `ALTER TABLE marketing_displays ADD link varchar(500);
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD color varchar(7);
+--> statement-breakpoint
+ALTER TABLE marketing_displays ADD rules json;`,
     },
   ],
 };

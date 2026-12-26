@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const SIGN_UP = 'form[data-spcnd-sign-up]';
+const BAR = '[data-spcnd-bar]';
 
 test('someone signs up with the keyboard alone, after a mistake', async ({ page }) => {
   await page.goto('/shop');
@@ -33,6 +34,10 @@ test.describe('without JavaScript', () => {
     await page.getByRole('button', { name: 'Sign me up' }).click();
     await expect(page.getByRole('heading')).toHaveText(/Press the button in the email/);
     await page.getByRole('link', { name: /Back to/ }).click();
+    // It couldn't be closed, so it doesn't offer to.
+    await page.goto('/shop');
+    await expect(page.locator(BAR)).toBeVisible();
+    await expect(page.locator(`${BAR} button`)).toBeHidden();
   });
 });
 
@@ -74,4 +79,61 @@ test("Gmail's own button for leaving gets through", async ({ request }) => {
   });
   expect(answer.status()).toBe(404);
   expect(await answer.text()).toContain('Try the one in the newest email');
+});
+
+test('the bar comes with the page, and stays closed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const moved: number[] = [];
+    Object.assign(window, { moved });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries())
+        moved.push((entry as unknown as { value: number }).value);
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  const moved = () => page.evaluate(() => (window as unknown as { moved: number[] }).moved);
+  await page.goto('/shop');
+  const bar = page.locator(BAR);
+  await expect(bar).toContainText('Free shipping in the US from $50.');
+  await expect(bar.getByRole('link', { name: 'See what we have' })).toHaveAttribute(
+    'href',
+    '/shop',
+  );
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(bar.getByRole('button', { name: 'Close' })).toBeFocused();
+  expect(await moved()).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(bar).toHaveCount(0);
+
+  // It's gone before the page shows, so also before the scripts are there.
+  await page.route('**/*.js', (route) => route.abort());
+  await page.goto('/cart');
+  await expect(page.locator('main')).toBeVisible();
+  await expect(bar).toHaveCount(0);
+});
+
+test('with only the script, the bar lies over the bottom edge', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.route('**/plain.html', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><title>Plain</title><h1>Plain</h1><p style="height:2000px"></p>
+        <a href="#">The end</a><script src="/api/store/marketing/script.js" async></script>`,
+    }),
+  );
+  await page.goto('/plain.html');
+  const bar = page.locator(BAR);
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(640);
+  expect(box?.width).toBe(320);
+  // The end of the page isn't under it.
+  const end = page.getByRole('link', { name: 'The end' });
+  await end.focus();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const last = await end.boundingBox();
+  expect((last?.y ?? 999) + (last?.height ?? 0)).toBeLessThanOrEqual(box?.y ?? 0);
+  expect((await bar.getByRole('button').boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await bar.getByRole('button').click();
+  await expect(bar).toHaveCount(0);
 });

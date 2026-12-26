@@ -14,6 +14,9 @@ export const DEFAULT_WORDS = {
   emailLabel: 'Email address',
   formButton: 'Sign me up',
   noConnection: "That didn't work. Check your connection and try again.",
+  /** For screen readers: what the bar at the top is. */
+  barLabel: 'Announcement',
+  close: 'Close',
   almostDone: "Almost done. Press the button in the email we've just sent you.",
   onTheList: "You're on the list.",
   wrongAddress: "That doesn't look like an email address.",
@@ -47,6 +50,8 @@ export type Words = typeof DEFAULT_WORDS;
 export interface MarketingSettings {
   /** Whether people have to press a button in an email before they are on the list. */
   confirm: boolean;
+  /** For how long something stays away that a visitor closed. 0 is until they close the tab. */
+  rememberDays: number;
   words: Words;
 }
 
@@ -54,6 +59,9 @@ const KEY = 'marketing';
 const MAX_LENGTH = 1000;
 
 const wrong = (message: string) => new SpcndError(message, 'invalid_marketing_settings', 400);
+
+const isDays = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 365;
 
 function isLanguage(text: string): boolean {
   try {
@@ -68,8 +76,8 @@ export class MarketingSettingsStore {
   constructor(private readonly settings: SettingsService) {}
 
   async get(): Promise<MarketingSettings> {
-    const { confirm = true, words } = await this.changes();
-    return { confirm, words: { ...DEFAULT_WORDS, ...words } };
+    const { confirm = true, rememberDays = 30, words } = await this.changes();
+    return { confirm, rememberDays, words: { ...DEFAULT_WORDS, ...words } };
   }
 
   /** The words as they are shown, with the name of the shop in them. */
@@ -82,10 +90,17 @@ export class MarketingSettingsStore {
   }
 
   /** Changes only what is given. An empty text brings back the one that came with the package. */
-  async save(input: { confirm?: unknown; words?: unknown }): Promise<MarketingSettings> {
-    const { confirm, words = {} } = input;
+  async save(input: {
+    confirm?: unknown;
+    rememberDays?: unknown;
+    words?: unknown;
+  }): Promise<MarketingSettings> {
+    const { confirm, rememberDays, words = {} } = input;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       throw wrong('confirm is true or false.');
+    }
+    if (rememberDays !== undefined && !isDays(rememberDays)) {
+      throw wrong('rememberDays is a whole number from 0 to 365.');
     }
     if (typeof words !== 'object' || words === null) {
       throw wrong('words is an object with a text for each name.');
@@ -105,11 +120,19 @@ export class MarketingSettingsStore {
       if (text.trim()) all[key as keyof Words] = text.trim();
       else delete all[key as keyof Words];
     }
-    await this.settings.set(KEY, { confirm: confirm ?? saved.confirm, words: all });
+    await this.settings.set(KEY, {
+      confirm: confirm ?? saved.confirm,
+      rememberDays: rememberDays ?? saved.rememberDays,
+      words: all,
+    });
     return this.get();
   }
 
-  private async changes(): Promise<{ confirm?: boolean; words?: Partial<Words> }> {
+  private async changes(): Promise<{
+    confirm?: boolean;
+    rememberDays?: number;
+    words?: Partial<Words>;
+  }> {
     return JSON.parse((await this.settings.getString(KEY)) || '{}');
   }
 }

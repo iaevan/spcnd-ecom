@@ -3,9 +3,18 @@
  * the pages work without it: a form then sends itself and gets a page back.
  */
 
+import type { Rules } from '../tables.js';
+
 interface Shown {
   css: string;
-  displays: { id: number; kind: string; place: string; html: string }[];
+  displays: Display[];
+}
+interface Display {
+  id: number;
+  kind: string;
+  place: string;
+  rules: Rules | null;
+  html: string;
 }
 interface Answer {
   message: string;
@@ -15,10 +24,25 @@ interface Answer {
 const API = '/api/store/marketing';
 const FORM = 'form[data-spcnd-sign-up]';
 const PLACE = '[data-spcnd-form]';
+const BAR = '[data-spcnd-bar]';
+/** What the browser remembers a closed display by. */
+export const CLOSED = 'spcnd-m-closed-';
+
+let asked: Promise<Shown> | undefined;
+/** What the shop shows now. Whoever asks at the same moment gets the same answer. */
+function shown(base: string): Promise<Shown> {
+  asked ??= fetch(`${base}${API}/displays`)
+    .then((response) => response.json())
+    .finally(() => {
+      asked = undefined;
+    });
+  return asked;
+}
 
 /**
- * Takes over the forms in this part of the page, and fills `<div data-spcnd-form="footer">`
- * with the form that the shop shows there now. `base` is where the shop's API lives.
+ * Takes over the forms and the bar in this part of the page, and fills
+ * `<div data-spcnd-form="footer">` with the form that the shop shows there now. `base` is
+ * where the shop's API lives.
  */
 export async function start(root: ParentNode = document, base = ''): Promise<void> {
   const within = (selector: string) => {
@@ -26,16 +50,92 @@ export async function start(root: ParentNode = document, base = ''): Promise<voi
     return [...self, ...root.querySelectorAll<HTMLElement>(selector)];
   };
   for (const form of within(FORM)) takeOver(form as HTMLFormElement, base);
+  for (const bar of within(BAR)) closable(bar);
 
   const places = within(PLACE).filter((place) => !place.firstChild);
   if (!places.length) return;
-  const { css, displays } = (await (await fetch(`${base}${API}/displays`)).json()) as Shown;
+  const { css, displays } = await shown(base);
   for (const place of places) {
-    const display = displays.find((one) => one.place === place.dataset.spcndForm);
-    if (!display) continue;
-    place.innerHTML = `<style>${css}</style>${display.html}`;
-    for (const form of place.querySelectorAll<HTMLFormElement>(FORM)) takeOver(form, base);
+    const form = displays.find(
+      (one) => one.kind === 'form' && one.place === place.dataset.spcndForm,
+    );
+    if (!form) continue;
+    place.innerHTML = `<style>${css}</style>${form.html}`;
+    await start(place, base);
   }
+}
+
+/**
+ * Shows the bar for this page, when the server didn't. It lies over the bottom edge then,
+ * because at the top it would push the page down. `signal` takes it away again.
+ */
+export async function show(
+  base = '',
+  path = location.pathname,
+  signal?: AbortSignal,
+): Promise<void> {
+  const { css, displays } = await shown(base);
+  const device = matchMedia('(min-width:48rem)').matches ? 'computer' : 'phone';
+  const bar = barFor(displays, path, device);
+  if (!bar || isClosed(bar.id) || signal?.aborted || document.querySelector(BAR)) return;
+  const box = document.createElement('div');
+  box.className = 'spcnd-m-below';
+  box.innerHTML = `<style>${css}</style>${bar.html}`;
+  document.body.append(box);
+  // So that the end of the page, and what has the focus, isn't under it.
+  const { style } = document.documentElement;
+  style.paddingBottom = style.scrollPaddingBottom = `${box.offsetHeight}px`;
+  const remove = () => {
+    box.remove();
+    style.paddingBottom = style.scrollPaddingBottom = '';
+  };
+  closable(box.querySelector(BAR) as HTMLElement, remove);
+  signal?.addEventListener('abort', remove);
+}
+
+/** The newest bar for a page and a kind of screen. */
+export const barFor = <T extends { kind: string; rules: Rules | null }>(
+  displays: T[],
+  path: string,
+  device: Rules['device'],
+): T | undefined =>
+  displays.find(
+    ({ kind, rules }) =>
+      kind === 'bar' && fits(rules ?? {}, path) && (rules?.device ?? device) === device,
+  );
+
+function fits({ only, never }: Rules, path: string): boolean {
+  const bare = (page: string) => page.replace(/\/+$/, '');
+  const isOne = (page: string) =>
+    page.endsWith('*') ? path.startsWith(page.slice(0, -1)) : bare(page) === bare(path);
+  return !never?.some(isOne) && (!only?.length || only.some(isOne));
+}
+
+/** Only the number of the display is kept, and until when. Nothing about the person. */
+function isClosed(id: number): boolean {
+  try {
+    const key = CLOSED + id;
+    return !!sessionStorage[key] || Number(localStorage[key]) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function closable(bar: HTMLElement, remove = () => bar.remove()): void {
+  const id = Number(bar.dataset.spcndBar);
+  const days = Number(bar.dataset.days);
+  const button = bar.querySelector('button');
+  if (isClosed(id)) remove();
+  if (!button) return;
+  button.onclick = () => {
+    remove();
+    try {
+      if (days) localStorage[CLOSED + id] = Date.now() + days * 864e5;
+      else sessionStorage[CLOSED + id] = 1;
+    } catch {
+      // It comes back on the next page, because the browser keeps nothing.
+    }
+  };
 }
 
 /** Sends a form without leaving the page, and says beside the field what went wrong. */

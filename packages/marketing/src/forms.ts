@@ -3,34 +3,27 @@ import { escapeHtml, textOn, themeOf } from './html.js';
 import type { Words } from './settings.js';
 import type { DisplayWords } from './tables.js';
 
-/** Font, size and colour are those of the page. Only the button has the shop's colour. */
-export const CSS = `
-.spcnd-m{box-sizing:border-box;max-width:32rem;line-height:1.5;text-align:start;overflow-wrap:anywhere}
-.spcnd-m p,.spcnd-m label,.spcnd-m small{display:block;margin:0 0 .5rem;color:inherit;font-size:1em;font-weight:inherit}
-.spcnd-m .spcnd-m-title{font-size:1.25em;font-weight:700}
-.spcnd-m .spcnd-m-row{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .5rem}
-.spcnd-m input,.spcnd-m button{box-sizing:border-box;min-height:2.75rem;margin:0;border:1px solid;border-radius:.375rem;color:inherit;font:inherit;font-size:max(1em,16px)}
-.spcnd-m input{flex:1 1 12rem;width:auto;min-width:0;padding:.5rem .75rem;background:none}
-.spcnd-m button{padding:.5rem 1.25rem;background:var(--spcnd-m-main);font-weight:600;cursor:pointer}
-.spcnd-m button span{color:var(--spcnd-m-on-main)}
-.spcnd-m :focus-visible{outline:3px solid;outline-offset:2px}
-.spcnd-m:focus{outline:none}
-.spcnd-m [role=alert]{font-weight:600}
-.spcnd-m [role=alert]:empty{display:none}
-.spcnd-m small{font-size:.875em}
-.spcnd-m strong{display:inline-block;margin:0 0 .5rem;padding:.5rem .75rem;border:2px dashed;border-radius:.375rem;user-select:all}
-.spcnd-m-trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-`.trim();
-
-export interface FormContent {
+/** What a display has to say. */
+export interface Content {
   id: number;
   words: DisplayWords | null;
+  link: string | null;
+  color: string | null;
+}
+
+/** A text of the owner's, with the name of the shop in it. */
+export const named = (text: string, shop: string) => text.replaceAll('{shop}', () => shop);
+
+/** The display's own colour or the shop's, and letters that can be read on it. */
+export async function colorsOf(settings: SettingsService, { color }: Content): Promise<string> {
+  const main = color ?? (await themeOf(settings)).main;
+  return `--spcnd-m-main:${main};--spcnd-m-on-main:${textOn(main)}`;
 }
 
 /** The texts of a display: the owner's for this one, or else those from the settings. */
-export function wordsOf({ words: own }: FormContent, words: Words, shop: string) {
+export function wordsOf({ words: own }: Content, words: Words, shop: string) {
   const pick = (text: string | undefined, usual: string) =>
-    text?.replaceAll('{shop}', () => shop) ?? usual;
+    text === undefined ? usual : named(text, shop);
   return {
     title: pick(own?.title, words.formTitle),
     text: pick(own?.text, words.formText),
@@ -46,21 +39,20 @@ export function wordsOf({ words: own }: FormContent, words: Words, shop: string)
 export async function formHtml(
   settings: SettingsService,
   words: Words,
-  display: FormContent,
+  display: Content,
 ): Promise<string> {
   const { title, text, button, promise } = wordsOf(
     display,
     words,
     await settings.getString('store_name'),
   );
-  const { main } = await themeOf(settings);
   const id = `spcnd-m-${display.id}`;
   const line = (className: string, content: string) =>
     content && `<p${className && ` class="${className}"`}>${escapeHtml(content)}</p>`;
   return [
     `<form class="spcnd-m" method="post" action="/api/store/marketing/signups" lang="${escapeHtml(words.language)}" dir="auto"`,
     ` data-spcnd-sign-up data-trouble="${escapeHtml(words.noConnection)}"`,
-    ` style="--spcnd-m-main:${main};--spcnd-m-on-main:${textOn(main)}">`,
+    ` style="${await colorsOf(settings, display)}">`,
     line('spcnd-m-title', title),
     line('', text),
     `<label for="${id}">${escapeHtml(words.emailLabel)}</label>`,

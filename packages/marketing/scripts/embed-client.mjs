@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const code = readFileSync(join(here, '../dist/client/index.js'), 'utf8')
-  .replace(/^export (async )?function/gm, (_, async = '') => `${async}function`)
+  .replace(/^export (?=async function|function|const)/gm, '')
   .replace(/^\/\/# sourceMappingURL.*$/gm, '')
   .replace(/^\s+/gm, '')
   .trim();
@@ -14,6 +14,6 @@ if (/^(import|export)\b/m.test(code)) throw new Error('The client has to be one 
 
 const file = join(here, '../src/script.generated.ts');
 const module = `// Made by scripts/embed-client.mjs.
-export const script = ${JSON.stringify(`(()=>{${code}\nstart()})()`)};
+export const script = ${JSON.stringify(`(()=>{${code}\nstart();show()})()`)};
 `;
 if (!existsSync(file) || readFileSync(file, 'utf8') !== module) writeFileSync(file, module);

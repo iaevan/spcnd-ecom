@@ -2,7 +2,8 @@ import { NotFoundError, SpcndError, nowIso } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
 import { type SQL, and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { type DisplayWords, type Kind, type Offer, tables } from './tables.js';
+import { isHex } from './html.js';
+import { type DisplayWords, type Kind, type Offer, type Rules, tables } from './tables.js';
 
 /** What the shop shows to get people on the list, with what its codes sold. */
 export interface Display {
@@ -15,6 +16,9 @@ export interface Display {
   startsAt: string | null;
   endsAt: string | null;
   words: DisplayWords | null;
+  link: string | null;
+  color: string | null;
+  rules: Rules | null;
   offer: Offer | null;
   createdAt: string;
   changedAt: string;
@@ -25,10 +29,8 @@ export interface Display {
   sales: string;
 }
 
-type Fields = Pick<
-  Display,
-  'name' | 'kind' | 'place' | 'live' | 'startsAt' | 'endsAt' | 'words' | 'offer'
->;
+type Row = Omit<Display, 'codes' | 'orders' | 'sales'>;
+type Fields = Omit<Row, 'id' | 'createdAt' | 'changedAt'>;
 
 const NEW: Omit<Fields, 'name'> = {
   kind: 'form',
@@ -37,6 +39,9 @@ const NEW: Omit<Fields, 'name'> = {
   startsAt: null,
   endsAt: null,
   words: null,
+  link: null,
+  color: null,
+  rules: null,
   offer: null,
 };
 
@@ -87,7 +92,7 @@ export class Displays {
     if (name === undefined) throw wrong('A display needs a name.');
     const now = nowIso();
     const values = { ...NEW, ...fields, name, createdAt: now, changedAt: now };
-    checkDates(values);
+    checkWhole(values);
     const id = await this.db.transaction(async (tx) => {
       const { displays } = tables(tx);
       await tx.drizzle.insert(displays).values(values);
@@ -105,7 +110,7 @@ export class Displays {
   /** Changes what is given and leaves the rest. */
   async update(id: number, input: unknown): Promise<Display> {
     const changes = readDisplay(input);
-    checkDates({ ...(await this.get(id)), ...changes });
+    checkWhole({ ...(await this.get(id)), ...changes });
     const { displays } = tables(this.db);
     await this.db.drizzle
       .update(displays)
@@ -194,7 +199,21 @@ function readObject<T extends string>(input: unknown, what: string, keys: readon
   return input as Partial<Record<T, unknown>>;
 }
 
-const FIELDS = ['name', 'kind', 'place', 'live', 'startsAt', 'endsAt', 'words', 'offer'] as const;
+const FIELDS = [
+  'name',
+  'kind',
+  'place',
+  'live',
+  'startsAt',
+  'endsAt',
+  'words',
+  'link',
+  'color',
+  'rules',
+  'offer',
+] as const;
+
+const KINDS: readonly unknown[] = ['form', 'bar'] satisfies Kind[];
 
 /** Only what is there, so that a change leaves the rest as it was. */
 function readDisplay(input: unknown): Partial<Fields> {
@@ -205,8 +224,8 @@ function readDisplay(input: unknown): Partial<Fields> {
     if (!fields.name) throw wrong('A display needs a name.');
   }
   if (given.kind !== undefined) {
-    if (given.kind !== 'form') throw wrong('The kind of a display is "form".');
-    fields.kind = given.kind;
+    if (!KINDS.includes(given.kind)) throw wrong(`The kind of a display is ${KINDS.join(' or ')}.`);
+    fields.kind = given.kind as Kind;
   }
   if (given.place !== undefined) {
     if (typeof given.place !== 'string' || !/^[a-z0-9-]{1,50}$/.test(given.place)) {
@@ -226,9 +245,46 @@ function readDisplay(input: unknown): Partial<Fields> {
       Object.entries(words).map(([key, text]) => [key, readText(text, `"${key}"`, 1000)]),
     );
   }
+  if (given.link !== undefined) {
+    const link = given.link === null ? '' : readText(given.link, 'link', 500);
+    // Nothing that runs, like `javascript:`.
+    if (link && !/^(\/|#|https?:\/\/|mailto:|tel:)/i.test(link)) {
+      throw wrong('A link starts with / or https://.');
+    }
+    fields.link = link || null;
+  }
+  if (given.color !== undefined) {
+    if (given.color !== null && !(typeof given.color === 'string' && isHex(given.color))) {
+      throw wrong('A color is one like "#720eec".');
+    }
+    fields.color = given.color;
+  }
+  if (given.rules !== undefined)
+    fields.rules = given.rules === null ? null : readRules(given.rules);
   if (given.offer !== undefined)
     fields.offer = given.offer === null ? null : readOffer(given.offer);
   return fields;
+}
+
+function readRules(input: unknown): Rules {
+  const { only, never, device } = readObject(input, 'rules', ['only', 'never', 'device']);
+  const rules: Rules = {};
+  for (const [key, pages] of Object.entries({ only, never })) {
+    if (pages === undefined) continue;
+    const isPage = (page: unknown) =>
+      typeof page === 'string' && page.startsWith('/') && page.length <= 200;
+    if (!Array.isArray(pages) || pages.length > 50 || !pages.every(isPage)) {
+      throw wrong(`"${key}" is a list of at most 50 pages like "/shop" or "/blog/*".`);
+    }
+    rules[key as 'only' | 'never'] = pages;
+  }
+  if (device !== undefined) {
+    if (device !== 'phone' && device !== 'computer') {
+      throw wrong('device is "phone" or "computer". Leave it out for both.');
+    }
+    rules.device = device;
+  }
+  return rules;
 }
 
 function readText(value: unknown, what: string, most: number): string {
@@ -245,11 +301,11 @@ function readMoment(value: unknown, name: string): string | null {
   return new Date(time).toISOString();
 }
 
-function checkDates({ startsAt, endsAt }: { startsAt: string | null; endsAt: string | null }) {
+/** What only shows once everything is there. */
+function checkWhole({ kind, words, startsAt, endsAt }: Omit<Fields, 'name'>) {
   if (startsAt && endsAt && endsAt <= startsAt) throw wrong('A display ends after it starts.');
+  if (kind === 'bar' && !words?.text) throw wrong('A bar needs a text.');
 }
-
-type Row = Omit<Display, 'codes' | 'orders' | 'sales'>;
 
 function isOn({ live, startsAt, endsAt }: Row, grace: number): boolean {
   const now = Date.now();

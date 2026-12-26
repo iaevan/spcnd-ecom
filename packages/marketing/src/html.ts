@@ -9,7 +9,8 @@ export const escapeHtml = (text: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-const isHex = (color: string) => /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color);
+/** The colours that we can check. */
+export const isHex = (color: string) => /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color);
 
 /** Black or white, whichever is easier to read on this colour (WCAG 2.2, contrast). */
 export function textOn(color: string): string {

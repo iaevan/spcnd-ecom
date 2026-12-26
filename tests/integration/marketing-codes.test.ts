@@ -241,12 +241,15 @@ for (const db of databases) {
     it('belong to a display that comes back the way it was saved', async () => {
       const display = {
         name: 'Sale',
-        kind: 'form',
+        kind: 'bar',
         place: 'article',
         live: true,
         startsAt: '2026-12-26T00:00:00.000Z',
         endsAt: '2027-01-01T00:00:00.000Z',
-        words: { title: '10 % für Zoë 🎁', text: '' },
+        words: { title: '', text: '10 % für Zoë 🎁' },
+        link: '/sale?from=bar',
+        color: '#720eec',
+        rules: { only: ['/shop', '/blog/*'], never: [], device: 'phone' },
       };
       const { body } = await shop.staff('POST', '/marketing/displays', display);
       expect(body).toMatchObject({ ...display, offer: null });

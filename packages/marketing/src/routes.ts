@@ -16,10 +16,12 @@ import {
   randomToken,
 } from '@spacendigital/core';
 import type { Context } from 'hono';
+import { barHtml } from './bars.js';
 import type { Code, Codes } from './codes.js';
 import type { Displays } from './displays.js';
-import { CSS, formHtml, wordsOf } from './forms.js';
+import { formHtml, wordsOf } from './forms.js';
 import { type PageContent, page } from './html.js';
+import { CSS } from './look.js';
 import type { MailingList, SignUp } from './mailing-list.js';
 import { script } from './script.generated.js';
 import type { MarketingSettingsStore } from './settings.js';
@@ -72,9 +74,15 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
   // The same for everyone, so browsers and servers in between may keep it for a while.
   app.get('/displays', async (c) => {
     const words = await marketing.words();
+    const all = { ...(await marketing.get()), words };
     const shown = await Promise.all(
-      (await displays.shown()).map(async ({ id, kind, place, ...display }) => {
-        return { id, kind, place, html: await formHtml(settings, words, { id, ...display }) };
+      (await displays.shown()).map(async (display) => {
+        const { id, kind, place, rules } = display;
+        const html =
+          kind === 'bar'
+            ? await barHtml(settings, all, display)
+            : await formHtml(settings, words, display);
+        return { id, kind, place, rules, html };
       }),
     );
     c.header('Cache-Control', 'public, max-age=300');

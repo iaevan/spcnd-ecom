@@ -13,4 +13,6 @@ const { core, place = 'footer' } = Astro.props;
 <script>
   import { start } from '@spacendigital/marketing/client';
   start();
+  // Again after each page, in a site that uses <ClientRouter />.
+  document.addEventListener('astro:page-load', () => start());
 </script>
