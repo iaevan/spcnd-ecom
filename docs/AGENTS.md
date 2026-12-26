@@ -439,7 +439,7 @@ Documented above (§4.4). Demo seed ships in `apps/demo/seed.json` with 6 produc
 
 ## 9. Admin SPA (`apps/admin`)
 
-Vite + React 18 + React Router 6 + TanStack Query + shadcn/ui + Tailwind v4 + Recharts.
+Vite + React 18 + React Router 7 + TanStack Query + shadcn/ui + Tailwind v4 + Recharts.
 
 Built to a static bundle (`apps/admin/dist`) that the `@spacendigital/api` `createAdminHandler()` can serve at `/spcnd-admin` from any host. Also buildable standalone with `pnpm build --filter @spacendigital/admin`.
 
