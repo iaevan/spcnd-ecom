@@ -2,6 +2,7 @@ import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import { type Address, Money } from '@spacendigital/types';
 import type { ProductService } from '../catalog/product-service.js';
+import { optionsOf } from '../catalog/variations.js';
 import type { CouponService } from '../coupons/coupon-service.js';
 import { toEngineCoupon } from '../discounts/discounts.js';
 import type { Coupon, Product, ProductVariation } from '../entities.js';
@@ -202,7 +203,7 @@ export class CartService {
       if (variationRow.productId !== product.id || !variationRow.enabled) {
         throw new SpcndError('Sorry, this product cannot be purchased.', 'cart_invalid_variation');
       }
-      variation = this.mergeVariationAttributes(variationRow, variation);
+      variation = this.mergeVariationAttributes(product, variationRow, variation);
     } else if (input.variationId) {
       variationRow = await products.getVariation(input.variationId);
       if (variationRow.productId !== product.id) {
@@ -245,7 +246,8 @@ export class CartService {
       }
     }
 
-    if (!(await products.isPurchasable(product))) {
+    const buyable = !variationRow || (await this.priceOf(variationRow)).price !== null;
+    if (!buyable || !(await products.isPurchasable(product))) {
       throw new SpcndError('Sorry, this product cannot be purchased.', 'cart_not_purchasable');
     }
     await this.assertStock(
@@ -565,13 +567,28 @@ export class CartService {
     );
   }
 
+  /** What one costs now; null when no price is set. */
+  private async priceOf(
+    source: Product | ProductVariation,
+  ): Promise<{ price: string | null; onSale: boolean }> {
+    const { price, onSale } = this.deps.products.resolveActivePrice(source);
+    const filtered = await this.deps.bus.applyFilters(filterProductGetPrice, price, source);
+    return { price: filtered === '' ? null : filtered, onSale };
+  }
+
   /** Posted attributes must match the variation; empty stored value = "any". */
   private mergeVariationAttributes(
+    product: Product,
     variationRow: ProductVariation,
     posted: Record<string, string>,
   ): Record<string, string> {
     const merged: Record<string, string> = {};
-    for (const [name, stored] of Object.entries(variationRow.attributes ?? {})) {
+    const attributes = variationRow.attributes ?? {};
+    // Postgres and MySQL don't keep the order of the keys, the product's options do.
+    const inOrder = optionsOf(product).map((o) => o.name);
+    for (const name of new Set([...inOrder, ...Object.keys(attributes)])) {
+      const stored = attributes[name];
+      if (stored === undefined) continue;
       if (stored) {
         merged[name] = stored;
         continue;
@@ -661,17 +678,15 @@ export class CartService {
       const variationRow = line.variationId
         ? await products.getVariation(line.variationId).catch(() => null)
         : null;
-      if (line.variationId && !variationRow) {
+      const source = variationRow ?? product;
+      const { price, onSale } = await this.priceOf(source);
+      if (line.variationId && (!variationRow?.enabled || price === null)) {
         removedLineNotices.push(
           `"${product.name}" is no longer available and was removed from your cart.`,
         );
         changed = true;
         continue;
       }
-      const source = variationRow ?? product;
-      const resolved = products.resolveActivePrice(source);
-      const onSale = resolved.onSale;
-      const price = await this.deps.bus.applyFilters(filterProductGetPrice, resolved.price, source);
       keep.push(line);
       lines.push({
         ...line,
