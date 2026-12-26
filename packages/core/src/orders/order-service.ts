@@ -619,8 +619,16 @@ export class OrderService {
       await releaseHeldStock(db, id);
       await this.maybeReverseCouponUsage(id);
     }
+    await db.transaction((tx) => this.updateCustomerTotals(tx, order.customerId));
     await bus.emit(orderUpdated, updated);
     return this.get(id);
+  }
+
+  /** After anything that changes what one of a customer's orders adds to their total. */
+  private async updateCustomerTotals(tx: SpcndDb, customerId: number | null): Promise<void> {
+    if (customerId === null) return;
+    await this.deps.customers.updateTotalSpent(tx, customerId);
+    await this.deps.analytics?.syncCustomer(tx, customerId);
   }
 
   /** §2.4 payment_complete. Returns false when the status disallowed it. */
@@ -840,6 +848,7 @@ export class OrderService {
       const row = (await tx.drizzle.select().from(s.orders).where(eq(s.orders.id, id)))[0];
       if (!row) throw new NotFoundError('Order', id);
       if (this.deps.analytics) await this.deps.analytics.syncOrder(tx, id);
+      await this.updateCustomerTotals(tx, row.customerId);
       return row;
     });
 
@@ -975,7 +984,7 @@ export class OrderService {
           .where(eq(s.productMetaLookup.productId, item.productId));
       }
       if (order.customerId) {
-        await this.deps.customers.recordOrderTotals(tx, order.customerId, order.total);
+        await this.deps.customers.recordOrder(tx, order.customerId);
       }
     });
   }
@@ -1129,6 +1138,7 @@ export class OrderService {
           lineItems: input.lineItems ?? [],
           dateCreated: nowIso(),
         });
+        await this.updateCustomerTotals(tx, order.customerId);
       }
       const rows = await tx.drizzle
         .select()
@@ -1225,10 +1235,11 @@ export class OrderService {
 
   async delete(id: number): Promise<void> {
     const { db, bus } = this.deps;
-    await this.get(id);
+    const { customerId } = await this.get(id);
     await db.transaction(async (tx) => {
       if (this.deps.analytics) await this.deps.analytics.deleteOrder(tx, id);
       await tx.drizzle.delete(tx.schema.orders).where(eq(tx.schema.orders.id, id));
+      await this.updateCustomerTotals(tx, customerId);
     });
     await bus.emit(orderDeleted, { id });
   }
