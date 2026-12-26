@@ -129,6 +129,8 @@ export interface OrderRow {
   paymentMethodTitle: string;
   customerNote: string | null;
   items?: OrderItemRow[];
+  /** Detail only: the order's gateway can send the money back itself. */
+  gatewayRefunds?: boolean;
 }
 
 export interface OrderItemRow {

@@ -4,7 +4,7 @@ import {
   PAYMENT_SERVICE,
   SpcndError,
 } from '@spacendigital/core';
-import { Money, type OrderStatus } from '@spacendigital/types';
+import type { OrderStatus } from '@spacendigital/types';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
 
 /** /api/v1 orders + notes + refunds + status transitions. */
@@ -37,7 +37,13 @@ export function orderRoutes() {
     const core = c.get('core');
     const id = intParam(c, 'id');
     const order = await core.orders.get(id);
-    return c.json({ ...order, items: await core.orders.getItems(id) });
+    const payments = core.container.tryResolve(PAYMENT_SERVICE);
+    return c.json({
+      ...order,
+      items: await core.orders.getItems(id),
+      /** Whether `apiRefund` can send money back through the order's gateway. */
+      gatewayRefunds: (await payments?.supports(order.paymentMethod, 'refunds')) ?? false,
+    });
   });
 
   app.put('/orders/:id/status', async (c) => {
@@ -102,10 +108,11 @@ export function orderRoutes() {
       const order = await core.orders.get(id);
       const payments = core.container.tryResolve(PAYMENT_SERVICE);
       if (!payments) throw new SpcndError('No payment service configured.', 'refund_failed', 400);
+      const { amountMinor } = await core.orders.checkRefundAmount(order, input.amount);
       const result = await payments.processRefund(
         order.paymentMethod,
         order,
-        Money.fromDecimal(input.amount).minor,
+        amountMinor,
         input.reason,
       );
       if (!result.ok) {

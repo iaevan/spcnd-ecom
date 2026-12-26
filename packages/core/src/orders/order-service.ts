@@ -1011,16 +1011,29 @@ export class OrderService {
     return refunds.reduce((sum, r) => sum + Money.fromDb(r.amount).minor, 0);
   }
 
-  async createRefund(orderId: number, input: CreateRefundInput): Promise<OrderRefund> {
-    const { db, bus } = this.deps;
-    const order = await this.get(orderId);
-    const amountMinor = Money.fromDb(input.amount).minor;
+  /**
+   * Throws unless `amount` can still be refunded on this order. Callers that
+   * send money back through a gateway check here first, because by the time
+   * createRefund could refuse the amount, the money would already be gone.
+   */
+  async checkRefundAmount(
+    order: Order,
+    amount: string,
+  ): Promise<{ amountMinor: number; alreadyRefunded: number }> {
+    const amountMinor = Money.fromDb(amount).minor;
     if (amountMinor <= 0) throw new SpcndError('Invalid refund amount', 'invalid_refund_amount');
-    const alreadyRefunded = await this.totalRefundedMinor(orderId);
+    const alreadyRefunded = await this.totalRefundedMinor(order.id);
     const remaining = Money.fromDb(order.total).minor - alreadyRefunded;
     if (amountMinor > remaining) {
       throw new SpcndError('Refund amount exceeds remaining order total', 'invalid_refund_amount');
     }
+    return { amountMinor, alreadyRefunded };
+  }
+
+  async createRefund(orderId: number, input: CreateRefundInput): Promise<OrderRefund> {
+    const { db, bus } = this.deps;
+    const order = await this.get(orderId);
+    const { amountMinor, alreadyRefunded } = await this.checkRefundAmount(order, input.amount);
 
     const refund = await db.transaction(async (tx) => {
       const s = tx.schema;

@@ -24,6 +24,7 @@ interface RefundRow {
   id: number;
   amount: string;
   reason: string | null;
+  refundedPayment: boolean;
   dateCreated: string;
 }
 
@@ -77,20 +78,30 @@ export function OrderDetailPage() {
     },
   });
   const refund = useMutation({
-    mutationFn: () =>
-      api.post(`/orders/${id}/refunds`, { amount: refundAmount, reason: refundReason }),
+    // `apiRefund` sends the money back through the gateway; without it the
+    // refund is only recorded.
+    mutationFn: (apiRefund: boolean) =>
+      api.post(`/orders/${id}/refunds`, { amount: refundAmount, reason: refundReason, apiRefund }),
+    onMutate: () => setError(null),
     onSuccess: () => {
       setRefundAmount('');
       setRefundReason('');
-      invalidate();
-      queryClient.invalidateQueries({ queryKey: ['order', id, 'refunds'] });
     },
     onError: (err) => setError((err as Error).message),
+    // Also after an error: a refund whose reply got lost must show up in the
+    // list before anyone sends it again. The key covers notes and refunds too.
+    onSettled: invalidate,
   });
 
   const o = order.data;
   if (!o) return <p className="text-sm text-zinc-500">Loading…</p>;
   const lineItems = (o.items ?? []).filter((i) => i.type === 'line_item');
+  const paidWith = o.paymentMethodTitle || 'this payment method';
+
+  const sendRefund = () => {
+    const question = `Send ${moneyString(refundAmount)} back to the customer through ${paidWith}? This can't be undone.`;
+    if (confirm(question)) refund.mutate(true);
+  };
 
   return (
     <div className="space-y-4">
@@ -195,7 +206,9 @@ export function OrderDetailPage() {
               className="space-y-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (refundAmount) refund.mutate();
+                if (!refundAmount) return;
+                if (o.gatewayRefunds) sendRefund();
+                else refund.mutate(false);
               }}
             >
               <Field label="Amount">
@@ -210,14 +223,43 @@ export function OrderDetailPage() {
               <Field label="Reason">
                 <Input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
               </Field>
-              <Button type="submit" variant="destructive" disabled={refund.isPending}>
-                Refund
-              </Button>
+              {o.gatewayRefunds ? (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" variant="destructive" disabled={refund.isPending}>
+                      Refund the customer
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={refund.isPending || !refundAmount}
+                      onClick={() => refund.mutate(false)}
+                    >
+                      Only record it
+                    </Button>
+                  </div>
+                  <p className="text-xs text-zinc-500">
+                    The first button sends the money back through {paidWith}. The second moves no
+                    money, for when the customer has already been paid back.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <Button type="submit" variant="outline" disabled={refund.isPending}>
+                    Record refund
+                  </Button>
+                  <p className="text-xs text-zinc-500">
+                    This moves no money: {paidWith} can't send it back from here. Pay the customer
+                    back yourself, then record it.
+                  </p>
+                </>
+              )}
             </form>
             <ul className="mt-3 space-y-1 text-xs text-zinc-500">
               {(refunds.data ?? []).map((r) => (
                 <li key={r.id}>
                   -{moneyString(r.amount)} {r.reason ? `— ${r.reason}` : ''}
+                  {r.refundedPayment ? '' : ' (recorded only)'}
                 </li>
               ))}
             </ul>
