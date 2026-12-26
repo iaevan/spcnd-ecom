@@ -119,11 +119,11 @@ describe('email package', () => {
     await core.orders.setStatus(order.id, 'cancelled');
     expect(transport.sent).toHaveLength(0);
 
-    // An order both of them have heard about.
+    // An order the owner has heard about.
     await core.orders.setStatus(order.id, 'on-hold');
     transport.sent.length = 0;
     await core.orders.setStatus(order.id, 'cancelled');
-    expect(transport.sent.map((m) => m.to).sort()).toEqual([BILLING.email, 'owner@store.test']);
+    expect(transport.sent.map((m) => m.to)).toEqual(['owner@store.test']);
     await core.close();
   });
 
