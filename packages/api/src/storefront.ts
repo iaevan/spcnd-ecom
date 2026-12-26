@@ -13,7 +13,7 @@ import {
 import { PAYMENT_TOKENS, toPublicToken } from '@spacendigital/payments';
 import type { Context } from 'hono';
 import type { LoginThrottle } from './auth.js';
-import { type ApiEnv, createRouter } from './shared.js';
+import { type ApiEnv, type Shopper, createRouter } from './shared.js';
 
 /**
  * Session-cookie storefront routes (cart, checkout, customer login).
@@ -112,6 +112,16 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     const { passwordHash: _ph, ...rest } = customer;
     return rest;
   }
+
+  // For the routes of plugins. Not before they ask: it can set a cookie.
+  app.use('*', async (c, next) => {
+    let shopper: Promise<Shopper> | undefined;
+    c.set('shopper', () => {
+      shopper ??= session(c).then(({ key, customerId }) => ({ cartId: key, customerId }));
+      return shopper;
+    });
+    await next();
+  });
 
   // --- Customer session -----------------------------------------------------
 
