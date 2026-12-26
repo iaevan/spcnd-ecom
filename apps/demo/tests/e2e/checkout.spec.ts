@@ -171,3 +171,46 @@ test('admin SPA login reaches the dashboard', async ({ page }) => {
   await page.getByRole('button', { name: /sign in|log in/i }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
 });
+
+test('a shop in taka shows taka, from the shelf to the thank-you page', async ({
+  page,
+  request,
+}) => {
+  const login = await request.post('/api/v1/auth/login', {
+    data: { email: 'admin@spcnd.test', password: 'e2e-admin-password' },
+  });
+  const { token } = (await login.json()) as { token: string };
+  const headers = { Authorization: `Bearer ${token}` };
+  const useCurrency = (currency: string) =>
+    request.put('/api/v1/settings', { headers, data: { currency } });
+  const main = page.locator('main');
+  const showsTaka = async () => {
+    await expect(main).toContainText('৳25.00');
+    await expect(main).not.toContainText('$');
+  };
+
+  await useCurrency('BDT');
+  try {
+    await page.goto('/shop');
+    await showsTaka();
+    await page.getByRole('link', { name: /Nebula Tee/ }).click();
+    await showsTaka();
+    await page.getByTestId('add-to-cart').click();
+    await expect(page.getByTestId('add-to-cart')).toHaveText(/Added/);
+    await page.goto('/cart');
+    await showsTaka();
+    await page.goto('/checkout');
+    await showsTaka();
+    await page.getByTestId('billing-first').fill('Ada');
+    await page.locator('input[name="lastName"]').fill('Lovelace');
+    await page.locator('input[name="address1"]').fill('1 Analytical Way');
+    await page.locator('input[name="city"]').fill('San Francisco');
+    await page.locator('input[name="postcode"]').fill('94103');
+    await page.getByTestId('billing-email').fill('ada@example.com');
+    await page.getByTestId('place-order').click();
+    await page.waitForURL('**/thank-you**');
+    await showsTaka();
+  } finally {
+    await useCurrency('USD');
+  }
+});
