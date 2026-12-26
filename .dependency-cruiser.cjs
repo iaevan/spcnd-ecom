@@ -13,15 +13,17 @@ module.exports = {
       severity: 'error',
       from: { path: '^packages/core/src' },
       to: {
-        path: '^packages/(auth|payments|shipping|tax|email|reviews|analytics|api|compat-wc|cli|ui)/',
+        path: '^packages/(auth|payments|shipping|tax|email|reviews|marketing|analytics|api|compat-wc|cli|ui)/',
       },
     },
     {
       name: 'impls-never-import-each-other',
       severity: 'error',
-      from: { path: '^packages/(auth|payments|shipping|tax|email|reviews|analytics)/src' },
+      from: {
+        path: '^packages/(auth|payments|shipping|tax|email|reviews|marketing|analytics)/src',
+      },
       to: {
-        path: '^packages/(auth|payments|shipping|tax|email|reviews|analytics)/',
+        path: '^packages/(auth|payments|shipping|tax|email|reviews|marketing|analytics)/',
         pathNot: '^packages/$1/',
       },
     },

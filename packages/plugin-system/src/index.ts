@@ -13,6 +13,7 @@ export {
   defineSpcndPlugin,
   setupPlugins,
   type PluginHost,
+  type PluginMigration,
   type SpcndPlugin,
   type SpcndPluginManifest,
 } from './plugin.js';

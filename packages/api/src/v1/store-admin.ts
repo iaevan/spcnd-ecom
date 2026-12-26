@@ -11,7 +11,7 @@ import {
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
-import { AUTH_SERVICE, hashPassword } from '@spacendigital/auth';
+import { AUTH_SERVICE } from '@spacendigital/auth';
 import {
   COUNTRIES,
   CURRENCIES,
@@ -26,6 +26,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import { personalDataRoutes } from './personal-data.js';
 
 /**
  * /api/v1 admin surfaces: customers, coupons, tax rates/classes, shipping
@@ -55,6 +56,8 @@ function customerInput(body: Record<string, unknown>): UpdateCustomerInput & {
 export function storeAdminRoutes() {
   const app = createRouter();
 
+  app.route('/', personalDataRoutes());
+
   // --- Customers ------------------------------------------------------------
   app.get('/customers', async (c) => {
     const { page, perPage } = pageQuery(c);
@@ -72,7 +75,7 @@ export function storeAdminRoutes() {
     const created = await core.customers.create({
       ...input,
       email: String(input.email ?? ''),
-      passwordHash: password && auth ? await hashPassword(password) : undefined,
+      passwordHash: password && auth ? await auth.passwords.hash(password) : undefined,
     });
     const { passwordHash: _ph, ...customer } = created;
     return c.json(customer, 201);

@@ -3,6 +3,7 @@ import {
   EMAIL_TRANSPORT,
   type EmailTransport,
   LOGGER,
+  MARKETING_EMAIL_TRANSPORT,
   ORDER_SERVICE,
   SETTINGS_SERVICE,
   customerCreated,
@@ -47,6 +48,9 @@ export const EmailPlugin = defineSpcndPlugin({
     if (!container.has(EMAIL_TRANSPORT)) {
       container.register(EMAIL_TRANSPORT, new ConsoleTransport(container.tryResolve(LOGGER)));
     }
+    if (!container.has(MARKETING_EMAIL_TRANSPORT)) {
+      container.registerFactory(MARKETING_EMAIL_TRANSPORT, (c) => c.resolve(EMAIL_TRANSPORT));
+    }
     container.registerFactory(EMAIL_SERVICE, (c) => {
       return new DbEmailService({
         settings: c.resolve(SETTINGS_SERVICE),
@@ -79,7 +83,10 @@ export const EmailPlugin = defineSpcndPlugin({
       }
     };
 
-    bus.on(orderStatusChanged, async ({ orderId, from, to }) => {
+    bus.on(orderStatusChanged, async ({ orderId, from, to, order }) => {
+      // Nobody has had an email about a checkout that was never paid for, so
+      // nobody needs to hear that it's gone.
+      const unheardOf = from === 'pending' && order.createdVia === 'checkout';
       // Merchant "new order": pending/failed → processing|completed|on-hold, once.
       if (
         ['pending', 'failed'].includes(from) &&
@@ -89,7 +96,7 @@ export const EmailPlugin = defineSpcndPlugin({
           await send('new_order', { orderId });
         }
       }
-      if (to === 'cancelled' && ['pending', 'on-hold'].includes(from)) {
+      if (to === 'cancelled' && ['pending', 'on-hold'].includes(from) && !unheardOf) {
         await send('cancelled_order', { orderId });
       }
       if (to === 'failed') {
@@ -101,7 +108,7 @@ export const EmailPlugin = defineSpcndPlugin({
         await send('customer_processing_order', { orderId });
       }
       if (to === 'completed') await send('customer_completed_order', { orderId });
-      if (to === 'cancelled') await send('customer_cancelled_order', { orderId });
+      if (to === 'cancelled' && !unheardOf) await send('customer_cancelled_order', { orderId });
     });
 
     bus.on(orderFullyRefunded, async ({ orderId }) => {
@@ -133,13 +140,14 @@ export const EmailPlugin = defineSpcndPlugin({
   },
 });
 
-/** Pre-register a non-default transport before EmailPlugin runs. */
-export function provideTransport(transport: EmailTransport) {
+/** Pre-register a non-default transport before EmailPlugin runs, and one for advertising. */
+export function provideTransport(transport?: EmailTransport, marketing?: EmailTransport) {
   return defineSpcndPlugin({
     id: 'spacendigital/email-transport',
     version: '0.1.0',
     setup({ container }) {
-      container.register(EMAIL_TRANSPORT, transport);
+      if (transport) container.register(EMAIL_TRANSPORT, transport);
+      if (marketing) container.register(MARKETING_EMAIL_TRANSPORT, marketing);
     },
   });
 }

@@ -24,10 +24,11 @@ import {
   registerTaxonomy,
 } from './events.js';
 import { retentionJobs } from './gdpr/exporters.js';
+import { PersonalDataService } from './gdpr/personal-data.js';
 import { ScheduledJobs } from './jobs/scheduled.js';
 import { MediaService } from './media/media-service.js';
 import { OrderService } from './orders/order-service.js';
-import { MemoryQueueAdapter } from './queue/memory-queue.js';
+import { DbQueueAdapter } from './queue/db-queue.js';
 import { DbSearchAdapter } from './search/db-search.js';
 import {
   ANALYTICS_SYNC,
@@ -65,6 +66,8 @@ export const MEDIA_SERVICE = createToken<MediaService>('MediaService');
 export const DOWNLOAD_SERVICE = createToken<DownloadService>('DownloadService');
 export const SETTINGS_SERVICE = createToken<SettingsService>('SettingsService');
 export const WEBHOOK_SERVICE = createToken<WebhookService>('WebhookService');
+/** What the shop does by itself. A plugin adds a job of its own in `setup()`. */
+export const SCHEDULED_JOBS = createToken<ScheduledJobs>('ScheduledJobs');
 
 export interface SpcndCoreConfig {
   /** A connected SpcndDb or a lazy DbConfig from @spacendigital/db. */
@@ -112,6 +115,7 @@ export interface SpcndCore {
   media: MediaService;
   downloads: DownloadService;
   webhooks: WebhookService;
+  personalData: PersonalDataService;
   sessions: SessionStore;
   cache: CacheAdapter;
   queue: QueueAdapter;
@@ -156,11 +160,11 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   const container = new Container();
   const log = config.logger ?? new ConsoleLogger();
   const settings = new SettingsService(db);
-  const jobs = new ScheduledJobs();
+  const jobs = new ScheduledJobs(log);
 
   const sessions = config.sessionStore ?? new DbSessionStore(db);
   const cache = config.cacheAdapter ?? new MemoryCacheAdapter();
-  const queue = config.queueAdapter ?? new MemoryQueueAdapter();
+  const queue = config.queueAdapter ?? new DbQueueAdapter({ db, log });
   const search = config.searchAdapter ?? new DbSearchAdapter(db);
 
   container.register(SPCND_DB, db);
@@ -172,6 +176,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   if (config.mediaAdapter) container.register(MEDIA_ADAPTER, config.mediaAdapter);
   container.register(SETTINGS_SERVICE, settings);
   container.register(INBOUND_WEBHOOKS, new Map());
+  container.register(SCHEDULED_JOBS, jobs);
 
   // Base services plugins may want during setup.
   const products = new ProductService({ db, bus, settings });
@@ -246,6 +251,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   });
   webhooks.attach();
   container.register(WEBHOOK_SERVICE, webhooks);
+  const personalData = new PersonalDataService({ db, bus, settings, customers });
 
   // Download permissions follow paid statuses (grant-after-payment setting).
   bus.on(orderStatusChanged, async ({ order }) => {
@@ -264,13 +270,17 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
       },
     });
   }
-  const memoryQueue = queue instanceof MemoryQueueAdapter ? queue : null;
-  if (memoryQueue) {
+  jobs.register({
+    name: 'orders.cancel-unpaid',
+    schedule: '*/5 * * * *',
+    run: () => orders.cancelUnpaid(),
+  });
+  if (queue.runPending) {
     jobs.register({
       name: 'queue.run-pending',
-      schedule: '*/5 * * * *',
+      schedule: '* * * * *',
       run: async () => {
-        await memoryQueue.runPending();
+        await queue.runPending?.();
       },
     });
   }
@@ -297,6 +307,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     media,
     downloads,
     webhooks,
+    personalData,
     sessions,
     cache,
     queue,
