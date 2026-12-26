@@ -252,6 +252,22 @@ for (const dialect of dialects) {
       expect((await app.core.coupons.findByCode('launch'))?.usageCount).toBe(30);
     }, 20_000);
 
+    it('gives a coupon use back when its order is cancelled', async () => {
+      const { app } = await boot();
+      const { cart, checkout, coupons, orders, products } = app.core;
+      const product = await products.create({ name: 'Poster', regularPrice: '20.0000' });
+      await coupons.create({ code: 'launch', discountType: 'percent', amount: '10' });
+      await cart.addToCart('shopper', { productId: product.id });
+      await cart.applyCoupon('shopper', 'launch');
+      const { orderId } = await checkout.processCheckout('shopper', {
+        billing: BILLING,
+        paymentMethod: 'cod',
+      });
+      expect((await coupons.findByCode('launch'))?.usageCount).toBe(1);
+      await orders.setStatus(orderId, 'cancelled');
+      expect((await coupons.findByCode('launch'))?.usageCount).toBe(0);
+    });
+
     it('undoes everything done inside a failed transaction, whoever did it', async () => {
       const { app } = await boot();
       const db = app.core.db;
