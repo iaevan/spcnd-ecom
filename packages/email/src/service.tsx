@@ -89,7 +89,7 @@ export class DbEmailService implements EmailService {
       cc: config.cc,
       bcc: config.bcc,
       from: await settings.getString('email_from_address'),
-      fromName: await settings.getString('email_from_name'),
+      fromName: (await settings.getString('email_from_name')) || theme.storeName,
     });
   }
 

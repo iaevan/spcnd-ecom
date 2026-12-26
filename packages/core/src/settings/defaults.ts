@@ -93,7 +93,8 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
   shipping_debug_mode: { kind: 'boolean', default: false },
 
   // Email
-  email_from_name: { kind: 'string', default: 'spcnd-ecom store' },
+  // The store's name when empty.
+  email_from_name: { kind: 'string', default: '' },
   email_from_address: { kind: 'string', default: 'store@example.com' },
   email_footer_text: { kind: 'string', default: '{site_title} — Built with spcnd-ecom' },
   email_base_color: { kind: 'string', default: '#720eec' },

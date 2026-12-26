@@ -71,6 +71,21 @@ describe('email package', () => {
     expect(EMAIL_TEMPLATES.customer_processing_order.customerFacing).toBe(true);
   });
 
+  it("is sent in the shop's name, or in one the owner chose for emails", async () => {
+    const transport = new ConsoleTransport();
+    const core = await createCore(transport);
+    await core.settings.set('store_name', 'Mugs & Co');
+    const signUp = (email: string) => core.customers.create({ email });
+    await signUp('ada@example.com');
+    await core.settings.set('email_from_name', 'Rita from Mugs & Co');
+    await signUp('grace@example.com');
+    expect(transport.sent.map((message) => message.fromName)).toEqual([
+      'Mugs & Co',
+      'Rita from Mugs & Co',
+    ]);
+    await core.close();
+  });
+
   it('checkout sends new_order to the merchant and processing email to the customer', async () => {
     const transport = new ConsoleTransport();
     const core = await createCore(transport);

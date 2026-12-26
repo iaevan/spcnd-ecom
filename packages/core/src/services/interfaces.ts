@@ -171,7 +171,10 @@ export interface EmailMessage {
   cc?: string;
   bcc?: string;
   from?: string;
+  /** Shown to the reader in place of the address. */
   fromName?: string;
+  /** Extra headers, passed on as they are, e.g. `List-Unsubscribe`. */
+  headers?: Record<string, string>;
 }
 
 export interface EmailTransport {
@@ -297,6 +300,11 @@ export const SHIPPING_SERVICE = token<ShippingService>('ShippingService');
 export const PAYMENT_SERVICE = token<PaymentService>('PaymentService');
 export const EMAIL_SERVICE = token<EmailService>('EmailService');
 export const EMAIL_TRANSPORT = token<EmailTransport>('EmailTransport');
+/**
+ * For advertising, which not every mail service takes, and which should not cost
+ * the shop's receipts their good name. The same as EMAIL_TRANSPORT unless set.
+ */
+export const MARKETING_EMAIL_TRANSPORT = token<EmailTransport>('MarketingEmailTransport');
 export const MEDIA_ADAPTER = token<MediaAdapter>('MediaAdapter');
 export const CACHE_ADAPTER = token<CacheAdapter>('CacheAdapter');
 export const SEARCH_ADAPTER = token<SearchAdapter>('SearchAdapter');
