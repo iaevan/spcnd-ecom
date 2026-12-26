@@ -300,7 +300,19 @@ export function apiKeyRoutes() {
 
   app.delete('/:id', async (c) => {
     const auth = requireAuthService(c);
-    await auth.revokeApiKey(intParam(c, 'id'));
+    const id = intParam(c, 'id');
+    const caller = principalOf(c)?.customer;
+    if (caller?.role !== 'admin') {
+      const own = await auth.listApiKeys(caller?.id ?? 0);
+      if (!own.some((key) => key.id === id)) {
+        throw new SpcndError(
+          'Only an admin can remove a key of someone else.',
+          'woocommerce_rest_forbidden',
+          403,
+        );
+      }
+    }
+    await auth.revokeApiKey(id);
     return c.json({ deleted: true });
   });
 
