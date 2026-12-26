@@ -539,7 +539,7 @@ function preliminaryNeedsShipping(calculated: CalculatedCart): boolean {
   return calculated.needsShipping;
 }
 
-function isEmail(value: string): boolean {
+export function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 

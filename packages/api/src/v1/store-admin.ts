@@ -31,6 +31,7 @@ import {
 } from '../accounts.js';
 import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import { personalDataRoutes } from './personal-data.js';
 
 /**
  * /api/v1 admin surfaces: customers, coupons, tax rates/classes, shipping
@@ -59,6 +60,8 @@ function customerInput(body: Record<string, unknown>): UpdateCustomerInput & {
 
 export function storeAdminRoutes() {
   const app = createRouter();
+
+  app.route('/', personalDataRoutes());
 
   // --- Customers ------------------------------------------------------------
   app.get('/customers', async (c) => {

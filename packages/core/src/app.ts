@@ -25,6 +25,7 @@ import {
   registerTaxonomy,
 } from './events.js';
 import { retentionJobs } from './gdpr/exporters.js';
+import { PersonalDataService } from './gdpr/personal-data.js';
 import { ScheduledJobs } from './jobs/scheduled.js';
 import { MediaService } from './media/media-service.js';
 import { OrderService } from './orders/order-service.js';
@@ -116,6 +117,7 @@ export interface SpcndCore {
   media: MediaService;
   downloads: DownloadService;
   webhooks: WebhookService;
+  personalData: PersonalDataService;
   sessions: SessionStore;
   cache: CacheAdapter;
   queue: QueueAdapter;
@@ -253,6 +255,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   });
   webhooks.attach();
   container.register(WEBHOOK_SERVICE, webhooks);
+  const personalData = new PersonalDataService({ db, bus, settings, customers });
 
   // Download permissions follow paid statuses (grant-after-payment setting).
   bus.on(orderStatusChanged, async ({ order }) => {
@@ -309,6 +312,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     media,
     downloads,
     webhooks,
+    personalData,
     sessions,
     cache,
     queue,
