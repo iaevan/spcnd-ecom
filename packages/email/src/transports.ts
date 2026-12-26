@@ -7,6 +7,13 @@ import type { EmailMessage, EmailTransport, Logger } from '@spacendigital/core';
  * (docs/EDGE_V2_HARDENING.md gap 2).
  */
 
+/** `"Mugs, Bowls & Co" <shop@example.com>`, or the address alone when there is no name. */
+function sender({ from, fromName }: EmailMessage, defaultFrom?: string): string | undefined {
+  const address = from ?? defaultFrom;
+  if (!fromName || !address || address.includes('<')) return address;
+  return `"${fromName.replace(/[\\"]/g, '\\$&')}" <${address}>`;
+}
+
 /** Dev default: prints the message; keeps a buffer for tests. */
 export class ConsoleTransport implements EmailTransport {
   readonly sent: EmailMessage[] = [];
@@ -33,13 +40,14 @@ export class SmtpTransport implements EmailTransport {
     const { createTransport } = await import('nodemailer');
     const transporter = createTransport(this.config.url);
     await transporter.sendMail({
-      from: message.from ?? this.config.from,
+      from: sender(message, this.config.from),
       to: message.to,
       cc: message.cc || undefined,
       bcc: message.bcc || undefined,
       subject: message.subject,
       html: message.html,
       text: message.text,
+      headers: message.headers,
     });
   }
 }
@@ -59,13 +67,14 @@ export class ResendTransport implements EmailTransport {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: message.from ?? this.defaultFrom,
+        from: sender(message, this.defaultFrom),
         to: [message.to],
         cc: message.cc ? [message.cc] : undefined,
         bcc: message.bcc ? [message.bcc] : undefined,
         subject: message.subject,
         html: message.html,
         text: message.text,
+        headers: message.headers,
       }),
     });
     if (!response.ok) {
@@ -93,12 +102,13 @@ export class SendGridTransport implements EmailTransport {
       },
       body: JSON.stringify({
         personalizations: [personalization],
-        from: { email: message.from ?? this.defaultFrom },
+        from: { email: message.from ?? this.defaultFrom, name: message.fromName || undefined },
         subject: message.subject,
         content: [
           ...(message.text ? [{ type: 'text/plain', value: message.text }] : []),
           { type: 'text/html', value: message.html },
         ],
+        headers: message.headers,
       }),
     });
     if (!response.ok) {

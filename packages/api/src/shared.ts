@@ -1,12 +1,23 @@
 import type { SpcndCore } from '@spacendigital/core';
-import { SpcndError } from '@spacendigital/core';
+import { InvalidFieldError, SpcndError } from '@spacendigital/core';
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
+
+export interface Shopper {
+  /** Their cart, for `core.cart`. */
+  cartId: string;
+  /** Null for a guest. */
+  customerId: number | null;
+}
 
 /** Shared context: every router receives the core kernel. */
 export interface ApiEnv {
   Variables: {
+    /** On store routes; read it with `shopperOf`. */
+    shopper: () => Promise<Shopper>;
     core: SpcndCore;
+    /** Set by the auth middleware; read it with `isStaff` (auth.ts). */
+    staff?: boolean;
   };
 }
 
@@ -20,7 +31,8 @@ export function createRouter(): Hono<ApiEnv> {
  * (auth.ts). Never enable on a reachable server.
  */
 export function devTrustAllAuth() {
-  return async (_c: Context, next: Next) => {
+  return async (c: Context<ApiEnv>, next: Next) => {
+    c.set('staff', true);
     await next();
   };
 }
@@ -29,7 +41,8 @@ export function devTrustAllAuth() {
 export function errorHandler(core?: SpcndCore) {
   return (err: Error, c: Context) => {
     if (err instanceof SpcndError) {
-      return c.json({ code: err.code, message: err.message }, err.status as 400);
+      const field = err instanceof InvalidFieldError ? { field: err.field } : {};
+      return c.json({ code: err.code, message: err.message, ...field }, err.status as 400);
     }
     if (err instanceof SyntaxError) {
       return c.json({ code: 'invalid_json', message: 'Invalid JSON body.' }, 400);

@@ -3,6 +3,10 @@
 > Read this file alongside `docs/RESUME.md` while building v1. The constraints here
 > are **v1 design constraints**, not v2 work. They prevent v2 from becoming a rewrite.
 >
+> **Update:** `packages/adapters/cloudflare` now runs the engine on Workers. Its database is a
+> Durable Object, not D1, because D1 has no transactions (`docs/adr/0002-durable-object-database.md`).
+> The D1 and Queues rows at the end are no longer planned; `R2MediaAdapter` still is.
+>
 > **Why this exists:** spcnd-ecom v2 will run on Cloudflare Workers. That requires
 > every Node-only API to stay behind an interface so a Workers-native impl can drop in.
 > If v1 hardcodes `fs.createReadStream` or `setInterval` inside business logic, v2

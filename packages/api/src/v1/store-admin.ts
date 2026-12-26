@@ -11,7 +11,7 @@ import {
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
-import { AUTH_SERVICE, hashPassword } from '@spacendigital/auth';
+import { AUTH_SERVICE } from '@spacendigital/auth';
 import {
   COUNTRIES,
   CURRENCIES,
@@ -24,8 +24,14 @@ import {
 } from '@spacendigital/core';
 import { asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
+import {
+  assertMayCreateAccount,
+  assertMayDeleteAccount,
+  assertMayEditAccount,
+} from '../accounts.js';
 import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import { personalDataRoutes } from './personal-data.js';
 
 /**
  * /api/v1 admin surfaces: customers, coupons, tax rates/classes, shipping
@@ -55,6 +61,8 @@ function customerInput(body: Record<string, unknown>): UpdateCustomerInput & {
 export function storeAdminRoutes() {
   const app = createRouter();
 
+  app.route('/', personalDataRoutes());
+
   // --- Customers ------------------------------------------------------------
   app.get('/customers', async (c) => {
     const { page, perPage } = pageQuery(c);
@@ -68,11 +76,12 @@ export function storeAdminRoutes() {
   app.post('/customers', async (c) => {
     const core = c.get('core');
     const { password, ...input } = customerInput(await c.req.json());
+    assertMayCreateAccount(c, input.role);
     const auth = core.container.tryResolve(AUTH_SERVICE);
     const created = await core.customers.create({
       ...input,
       email: String(input.email ?? ''),
-      passwordHash: password && auth ? await hashPassword(password) : undefined,
+      passwordHash: password && auth ? await auth.passwords.hash(password) : undefined,
     });
     const { passwordHash: _ph, ...customer } = created;
     return c.json(customer, 201);
@@ -93,6 +102,7 @@ export function storeAdminRoutes() {
     const core = c.get('core');
     const id = intParam(c, 'id');
     const { password, ...input } = customerInput(await c.req.json());
+    await assertMayEditAccount(c, id, input.role);
     const auth = core.container.tryResolve(AUTH_SERVICE);
     if (password) {
       if (!auth) throw new SpcndError('Authentication is not configured.', 'auth_unavailable', 501);
@@ -103,6 +113,7 @@ export function storeAdminRoutes() {
   });
 
   app.delete('/customers/:id', async (c) => {
+    assertMayDeleteAccount(c);
     await c.get('core').customers.delete(intParam(c, 'id'));
     return c.json({ deleted: true });
   });
@@ -333,6 +344,10 @@ export function storeAdminRoutes() {
   // --- Data -------------------------------------------------------------------
   app.get('/data/countries', (c) => c.json(COUNTRIES));
   app.get('/data/currencies', (c) => c.json(CURRENCIES));
+  /** The shop's own, and how it writes its prices. */
+  app.get('/data/currencies/current', async (c) =>
+    c.json(await c.get('core').settings.priceFormat()),
+  );
 
   return app;
 }

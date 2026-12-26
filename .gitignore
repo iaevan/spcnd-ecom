@@ -15,3 +15,8 @@ test-results/
 .DS_Store
 __MACOSX/
 packages/spcnd-ecom/admin/
+.wrangler/
+.dev.vars
+apps/cloudflare/public/
+packages/adapters/cloudflare/src/migrations.generated.ts
+packages/marketing/src/script.generated.ts

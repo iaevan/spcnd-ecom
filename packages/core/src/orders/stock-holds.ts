@@ -110,8 +110,21 @@ export async function releaseHeldStock(db: SpcndDb, orderId: number): Promise<vo
     );
 }
 
+/** Lock what an order's lines take their stock from, in the order checkout does. */
+export async function lockItems(
+  tx: SpcndDb,
+  items: { productId: number | null; variationId: number | null }[],
+): Promise<void> {
+  const ids = (key: 'productId' | 'variationId') =>
+    [...new Set(items.map((item) => item[key]))].filter((id) => id !== null).sort((a, b) => a - b);
+  for (const id of ids('variationId')) await lockStock(tx, { kind: 'variation', id });
+  for (const id of ids('productId')) await lockStock(tx, { kind: 'product', id });
+}
+
 /** Writing the row back unchanged locks it until the transaction ends. */
 async function lockStock(tx: SpcndDb, { kind, id }: StockOwner): Promise<void> {
+  // SQLite runs one transaction at a time, so nobody else can be in here.
+  if (tx.dialect === 'sqlite') return;
   const { products, productVariations } = tx.schema;
   if (kind === 'product') {
     await tx.drizzle

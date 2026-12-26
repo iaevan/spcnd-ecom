@@ -1,0 +1,17 @@
+---
+import type { SpcndCore } from '@spacendigital/core';
+import { marketingHtml } from '@spacendigital/marketing';
+
+/** Goes in the layout, right after `<body>`. */
+interface Props {
+  core: SpcndCore;
+}
+const { core } = Astro.props;
+---
+<Fragment set:html={await marketingHtml(core, Astro.url.pathname)} />
+<script>
+  import { start } from '@spacendigital/marketing/client';
+  start();
+  // Again after each page, in a site that uses <ClientRouter />.
+  document.addEventListener('astro:page-load', () => start());
+</script>
