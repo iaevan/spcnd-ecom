@@ -1,6 +1,6 @@
 # spcnd-ecom
 
-> **WooCommerce for the JavaScript world.** A MIT-licensed reimplementation of WooCommerce's
+> **A free and open source commerce engine for JavaScript.** A MIT-licensed reimplementation of WooCommerce's
 > behaviour as an installable TypeScript library.
 
 Products and variations, cart, coupons, checkout, orders, refunds, payments, shipping, tax,

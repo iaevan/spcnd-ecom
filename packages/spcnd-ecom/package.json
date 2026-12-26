@@ -1,7 +1,7 @@
 {
   "name": "spcnd-ecom",
   "version": "0.1.0",
-  "description": "WooCommerce for the JavaScript world — one install for the spcnd-ecom engine, REST API, admin and CLI",
+  "description": "A free and open source commerce engine for JavaScript: one install for the engine, REST API, admin and CLI",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

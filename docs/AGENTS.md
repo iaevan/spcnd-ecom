@@ -16,7 +16,7 @@ per-subsystem behavior is referenced from the analysis reports and only the delt
 
 ## 0. Ten-second pitch
 
-spcnd-ecom is **WooCommerce for the JavaScript world**. It is a MIT-licensed, installable library
+spcnd-ecom is **a free and open source commerce engine for JavaScript**. It is a MIT-licensed, installable library
 (`npm install spcnd-ecom`) that you drop into your Astro / Next / Hono / Remix / Express app. It
 gives you a full commerce engine — products, cart, checkout, orders, payments, shipping, tax, coupons,
 reviews, customers, webhooks, admin SPA, REST API, plugin system — with full behavioral parity with
