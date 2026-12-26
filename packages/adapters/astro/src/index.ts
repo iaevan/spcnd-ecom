@@ -1,4 +1,4 @@
-import type { Product, SpcndCore } from '@spacendigital/core';
+import type { Product, ProductDetails, SpcndCore } from '@spacendigital/core';
 import { Money, type ProductChoices } from '@spacendigital/types';
 
 /**
@@ -27,11 +27,16 @@ export function createApiRoute(app: FetchApp) {
 export function storefront(core: SpcndCore) {
   return {
     async listProducts(query: Parameters<SpcndCore['products']['list']>[0] = {}) {
-      return core.products.list({ status: 'publish', ...query });
+      const shownIn = query.search ? 'search' : 'catalog';
+      return core.products.list({ status: 'publish', shownIn, ...query });
     },
     async productBySlug(slug: string): Promise<Product | undefined> {
       const product = await core.products.getBySlug(slug);
       return product?.status === 'publish' ? product : undefined;
+    },
+    /** Its pictures, categories, tags, words for search engines and extra fields. */
+    async details(product: Product): Promise<ProductDetails> {
+      return core.products.getDetails(product);
     },
     /** What a shopper can choose on a variable product, for `OptionPicker`. */
     async choices(product: Product): Promise<ProductChoices | null> {

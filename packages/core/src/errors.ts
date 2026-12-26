@@ -44,6 +44,17 @@ export class NotFoundError extends SpcndError {
   }
 }
 
+/** A field that can't be saved as it was sent. Names the field, so a form can point at it. */
+export class InvalidFieldError extends SpcndError {
+  constructor(
+    readonly field: string,
+    message: string,
+  ) {
+    super(message, 'invalid_field', 400);
+    this.name = 'InvalidFieldError';
+  }
+}
+
 export class CouponError extends SpcndError {
   constructor(
     message: string,

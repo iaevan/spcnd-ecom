@@ -10,6 +10,7 @@ import {
 import { MemoryCacheAdapter } from './cache/memory-cache.js';
 import { CartService } from './cart/cart-service.js';
 import { ProductService } from './catalog/product-service.js';
+import { TaxonomyService } from './catalog/taxonomy-service.js';
 import { CheckoutService } from './checkout/checkout-service.js';
 import { CouponService } from './coupons/coupon-service.js';
 import { CustomerService } from './customers/customer-service.js';
@@ -56,6 +57,7 @@ import { WebhookService, type WebhookServiceDeps } from './webhooks/webhook-serv
 /** DI tokens for the core services (plugins resolve these from the container). */
 export const SPCND_DB = createToken<SpcndDb>('SpcndDb');
 export const PRODUCT_SERVICE = createToken<ProductService>('ProductService');
+export const TAXONOMY_SERVICE = createToken<TaxonomyService>('TaxonomyService');
 export const CUSTOMER_SERVICE = createToken<CustomerService>('CustomerService');
 export const COUPON_SERVICE = createToken<CouponService>('CouponService');
 export const ORDER_SERVICE = createToken<OrderService>('OrderService');
@@ -104,6 +106,8 @@ export interface SpcndCore {
   settings: SettingsService;
   jobs: ScheduledJobs;
   products: ProductService;
+  /** Categories and tags. */
+  taxonomy: TaxonomyService;
   customers: CustomerService;
   coupons: CouponService;
   orders: OrderService;
@@ -175,9 +179,11 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
 
   // Base services plugins may want during setup.
   const products = new ProductService({ db, bus, settings });
+  const taxonomy = new TaxonomyService({ db });
   const customers = new CustomerService({ db, bus });
   const coupons = new CouponService({ db, bus, settings });
   container.register(PRODUCT_SERVICE, products);
+  container.register(TAXONOMY_SERVICE, taxonomy);
   container.register(CUSTOMER_SERVICE, customers);
   container.register(COUPON_SERVICE, coupons);
 
@@ -289,6 +295,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     settings,
     jobs,
     products,
+    taxonomy,
     customers,
     coupons,
     orders,

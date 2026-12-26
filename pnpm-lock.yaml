@@ -197,6 +197,9 @@ importers:
         specifier: ^4.13.28
         version: 4.13.28
     devDependencies:
+      '@spacendigital/reviews':
+        specifier: workspace:*
+        version: link:../reviews
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

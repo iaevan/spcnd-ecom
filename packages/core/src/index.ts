@@ -16,6 +16,19 @@ export * from './settings/service.js';
 export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
+export type {
+  ExtraField,
+  ProductDetails,
+  ProductImage,
+  ProductSummary,
+  ProductTerm,
+} from './catalog/product-details.js';
+export {
+  type CategoryInput,
+  type Counted,
+  type TagInput,
+  TaxonomyService,
+} from './catalog/taxonomy-service.js';
 export { type VariationInput, optionsOf } from './catalog/variations.js';
 export * from './customers/customer-service.js';
 export * from './coupons/coupon-service.js';
