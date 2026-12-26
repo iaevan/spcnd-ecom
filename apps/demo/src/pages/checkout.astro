@@ -1,16 +1,24 @@
 ---
-import { formatMinor } from '@spacendigital/astro';
+import { formatMinor, formatVariation, type PriceFormat } from '@spacendigital/astro';
 import Base from '../layouts/Base.astro';
 import { getApp } from '../lib/app.js';
 
 export const prerender = false;
 const { api, store } = await getApp();
 interface StoreCart {
-  items: { key: string; name: string; quantity: number; totalMinor: number }[];
+  items: {
+    key: string;
+    name: string;
+    variation: Record<string, string>;
+    quantity: number;
+    totalMinor: number;
+  }[];
   totals: { totalMinor: number };
+  currency: PriceFormat;
 }
 const cart = await store.fetchWithSession<StoreCart>(api, Astro.request, '/api/store/cart');
 if (cart.items.length === 0) return Astro.redirect('/cart');
+const price = (minor: number) => formatMinor(minor, cart.currency);
 const gateways = await store.fetchWithSession<{ id: string; title: string; description: string }[]>(
   api,
   Astro.request,
@@ -56,7 +64,7 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
       {gateways.length === 0 && <p class="notice">No payment methods are enabled.</p>}
 
       <p id="checkout-error" class="notice" style="display: none;"></p>
-      <button class="primary" type="submit" data-testid="place-order" style="margin-top: 1rem;">
+      <button class="primary" type="submit" data-testid="place-order" style="margin-top: 1rem;" disabled>
         Place order
       </button>
     </form>
@@ -65,21 +73,59 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
       <table>
         <tbody>
           {cart.items.map((item) => (
-            <tr><td>{item.name} × {item.quantity}</td><td>{formatMinor(item.totalMinor)}</td></tr>
+            <tr>
+              <td>
+                {item.name} × {item.quantity}
+                <small style="display: block;">{formatVariation(item.variation)}</small>
+              </td>
+              <td>{price(item.totalMinor)}</td>
+            </tr>
           ))}
-          <tr><td><strong>Total</strong></td><td><strong>{formatMinor(cart.totals.totalMinor)}</strong></td></tr>
         </tbody>
       </table>
-      <p style="font-size: 0.8rem; color: #71717a;">Taxes and shipping are calculated when you place the order.</p>
+      <fieldset id="shipping" data-testid="checkout-shipping" style="border: 0; padding: 0; margin: 1rem 0;" hidden>
+        <legend style="font-weight: 600;">Shipping</legend>
+        <div id="shipping-rates"></div>
+      </fieldset>
+      <table aria-live="polite">
+        <tbody>
+          <tr id="tax-row" hidden><td>Tax</td><td id="checkout-tax"></td></tr>
+          <tr>
+            <td><strong>Total</strong></td>
+            <td><strong id="checkout-total" data-testid="checkout-total"></strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p id="shipping-problem" class="notice" role="alert" hidden></p>
     </aside>
   </div>
 
   <script>
-    document.querySelector<HTMLFormElement>('#checkout-form')?.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const form = new FormData(event.target as HTMLFormElement);
-      const field = (name: string) => String(form.get(name) ?? '');
-      const payload = {
+    import { formatMinor, type PriceFormat } from '@spacendigital/astro/client';
+
+    interface Preview {
+      totals: { totalTaxMinor: number; totalMinor: number };
+      shippingRates: { rateId: string; label: string; costMinor: number }[];
+      shippingRateId: string | null;
+      shippingProblem: string | null;
+      currency: PriceFormat;
+    }
+    const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const form = byId<HTMLFormElement>('checkout-form');
+    const button = form.querySelector('button[type=submit]') as HTMLButtonElement;
+    const rates = byId('shipping-rates');
+    const post = (path: string, body: object) =>
+      fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    /** What the total depends on. */
+    function choices() {
+      const values = new FormData(form);
+      const field = (name: string) => String(values.get(name) ?? '');
+      return {
         billing: {
           firstName: field('firstName'),
           lastName: field('lastName'),
@@ -91,21 +137,92 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
           email: field('email'),
           phone: field('phone'),
         },
-        paymentMethod: field('paymentMethod'),
-        customerNote: field('customerNote') || undefined,
+        shippingRateId: field('shippingRateId') || undefined,
       };
-      const response = await fetch('/api/store/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+    }
+
+    let shown: Preview | null = null;
+    let asked = 0;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+
+    function showError(message: string) {
+      const error = byId('checkout-error');
+      error.textContent = message;
+      error.style.display = message ? 'block' : 'none';
+    }
+
+    function show(preview: Preview) {
+      shown = preview;
+      const price = (minor: number) => formatMinor(minor, preview.currency);
+      rates.replaceChildren(
+        ...preview.shippingRates.map(({ rateId, label, costMinor }) => {
+          const input = Object.assign(document.createElement('input'), {
+            type: 'radio',
+            name: 'shippingRateId',
+            value: rateId,
+            checked: rateId === preview.shippingRateId,
+          });
+          input.style.width = 'auto';
+          input.setAttribute('form', form.id);
+          const row = document.createElement('label');
+          row.style.cssText = 'display: flex; align-items: center; gap: 0.5rem;';
+          row.append(input, `${label}: ${price(costMinor)}`);
+          return row;
+        }),
+      );
+      byId('shipping').hidden = preview.shippingRates.length === 0;
+      byId('checkout-tax').textContent = price(preview.totals.totalTaxMinor);
+      byId('tax-row').hidden = preview.totals.totalTaxMinor === 0;
+      byId('checkout-total').textContent = price(preview.totals.totalMinor);
+      const problem = byId('shipping-problem');
+      problem.textContent = preview.shippingProblem;
+      problem.hidden = !preview.shippingProblem;
+      button.disabled = Boolean(preview.shippingProblem);
+    }
+
+    async function update() {
+      const turn = ++asked;
+      const response = await post('/api/store/checkout/preview', choices()).catch(() => null);
+      // Something changed meanwhile, and a newer answer is on its way.
+      if (turn !== asked) return;
+      if (response?.ok) {
+        show((await response.json()) as Preview);
+      } else {
+        showError('The total could not be worked out. Please check your connection.');
+        // The shop refuses the order if the total on the page isn't right any more.
+        button.disabled = !shown;
+      }
+    }
+
+    /** Nobody can order while the total on the page may be an old one. */
+    function updateSoon(event?: Event) {
+      const { name } = (event?.target ?? {}) as HTMLInputElement;
+      if (['paymentMethod', 'customerNote', 'phone'].includes(name)) return;
+      showError('');
+      button.disabled = true;
+      // An answer that's still on its way is out of date now.
+      asked++;
+      clearTimeout(waiting);
+      waiting = setTimeout(update, 300);
+    }
+    form.addEventListener('input', updateSoon);
+    rates.addEventListener('input', updateSoon);
+    update();
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showError('');
+      const values = new FormData(form);
+      const response = await post('/api/store/checkout', {
+        ...choices(),
+        totalMinor: shown?.totals.totalMinor,
+        paymentMethod: String(values.get('paymentMethod') ?? ''),
+        customerNote: String(values.get('customerNote') ?? '') || undefined,
       });
       const body = await response.json();
       if (!response.ok) {
-        const error = document.querySelector<HTMLElement>('#checkout-error');
-        if (error) {
-          error.textContent = body.message ?? 'Checkout failed';
-          error.style.display = 'block';
-        }
+        showError(body.message ?? 'Checkout failed');
+        update();
         return;
       }
       // Off-site gateways (PayPal approval, 3-D Secure) send the shopper on first.

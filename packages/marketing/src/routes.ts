@@ -1,0 +1,201 @@
+import {
+  type ApiEnv,
+  LoginThrottle,
+  type PluginRoutes,
+  createRouter,
+  intParam,
+  pageQuery,
+  setListHeaders,
+  shopperOf,
+} from '@spacendigital/api';
+import {
+  type QueueAdapter,
+  type SettingsService,
+  SpcndError,
+  isEmail,
+  randomToken,
+} from '@spacendigital/core';
+import type { Context } from 'hono';
+import type { Code, Codes } from './codes.js';
+import type { Displays } from './displays.js';
+import { type PageContent, page } from './html.js';
+import type { MailingList, SignUp } from './mailing-list.js';
+import type { MarketingSettingsStore } from './settings.js';
+
+export const SIGN_UPS = 'marketing.sign-up';
+
+/** Sign-ups that one visitor may send in ten minutes. */
+const TRIES = 10;
+const WINDOW = 10 * 60 * 1000;
+
+interface Deps {
+  list: MailingList;
+  displays: Displays;
+  codes: Codes;
+  marketing: MarketingSettingsStore;
+  settings: SettingsService;
+  queue: QueueAdapter;
+}
+
+export function marketingRoutes(deps: Deps): PluginRoutes {
+  return { store: storeRoutes(deps), staff: staffRoutes(deps) };
+}
+
+/** /api/store/marketing: for the shop's pages, and for the links in emails. */
+function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps) {
+  const app = createRouter();
+  const visitors = new LoginThrottle(TRIES, WINDOW);
+
+  const showPage = async (
+    c: Context,
+    status: 200 | 400 | 404 | 410 | 429,
+    content: PageContent,
+  ) => {
+    // The address of the page holds the token, so no other page gets to see it.
+    c.header('Referrer-Policy', 'strict-origin');
+    c.header('Cache-Control', 'no-store');
+    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    return c.html(await page(settings, await marketing.words(), content), status);
+  };
+
+  /** Puts a new code in the visitor's cart if it can, and says how it works. */
+  const handOver = async (c: Context<ApiEnv>, code: Code) => {
+    const words = await marketing.words();
+    const inCart = await putInCart(c, code.code);
+    const conditions = await codes.conditions(code, words);
+    const text = `${conditions} ${inCart ? words.codeInCart : words.codeEnter}`;
+    return { code: code.code, text, inCart };
+  };
+
+  /**
+   * An address from a form. Whoever sends it learns nothing about it: the answer comes
+   * before anyone looked whether it's on the list, and is the same for each.
+   */
+  app.post('/signups', async (c) => {
+    const isJson = c.req.header('content-type')?.includes('json') ?? false;
+    const input: Record<string, unknown> =
+      (isJson ? await c.req.json() : await c.req.parseBody()) ?? {};
+    const words = await marketing.words();
+    // A form that works without JavaScript gets a page.
+    const answer = (
+      message: string,
+      status: 200 | 400 | 429 = 200,
+      code: PageContent['code'] = null,
+    ) =>
+      isJson ? c.json({ message, code }, status) : showPage(c, status, { text: message, code });
+
+    const visitor = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+    if (visitor && visitors.blocked(visitor)) return answer(words.tooOften, 429);
+    if (visitor) visitors.fail(visitor);
+
+    const email = String(input.email ?? '')
+      .trim()
+      .toLowerCase();
+    if (!isEmail(email) || email.length > 254) return answer(words.wrongAddress, 400);
+
+    // People don't see this field, so whoever fills it in is a machine.
+    const { confirm } = await marketing.get();
+    let code: Code | null = null;
+    if (!input.website) {
+      const display = await displays.find(Number(input.display) || 0);
+      // Each time a new one, because nobody may see from it whether the address is known.
+      if (display && !confirm) code = await codes.make(display.id);
+      const form = String(input.form ?? '');
+      const signUp: SignUp = {
+        email,
+        form: display?.name ?? (/^[\w-]{1,50}$/.test(form) ? form : ''),
+        words: words.promise,
+        token: randomToken(),
+        displayId: display?.id ?? null,
+        codeId: code?.id,
+      };
+      await queue.enqueue(SIGN_UPS, { ...signUp });
+      // The email shouldn't have to wait for the shop's next round of jobs.
+      queue.runPending?.().catch((error) => {
+        c.get('core').log.error('marketing: the queue stopped', { error: String(error) });
+      });
+    }
+    if (confirm) return answer(words.almostDone);
+    return answer(words.onTheList, 200, code && (await handOver(c, code)));
+  });
+
+  // Mail programs open links by themselves, so a link only leads to a button.
+  app.get('/confirm', async (c) => {
+    const { confirmSubject, confirmButton } = await marketing.words();
+    return showPage(c, 200, { text: confirmSubject, button: confirmButton });
+  });
+  app.post('/confirm', async (c) => {
+    const { confirmed, linkTooOld } = await marketing.words();
+    const joined = await list.confirm(c.req.query('t') ?? '');
+    if (!joined) return showPage(c, 410, { text: linkTooOld });
+    const code = joined.code && (await handOver(c, joined.code));
+    return showPage(c, 200, { text: confirmed, code });
+  });
+
+  app.get('/leave', async (c) => {
+    const { leaveQuestion, leaveButton } = await marketing.words();
+    return showPage(c, 200, { text: leaveQuestion, button: leaveButton });
+  });
+  // Also what Gmail and Yahoo send when someone presses their button. They bring no
+  // cookie, and don't follow a redirect.
+  app.post('/leave', async (c) => {
+    const { left, linkUnknown } = await marketing.words();
+    const done = await list.leave(c.req.query('t') ?? '');
+    return done ? showPage(c, 200, { text: left }) : showPage(c, 404, { text: linkUnknown });
+  });
+
+  return app;
+}
+
+/**
+ * Tries to put a code in the visitor's cart. One that has a code already keeps it, because
+ * the new one might push it out.
+ */
+async function putInCart(c: Context<ApiEnv>, code: string): Promise<boolean> {
+  const { cart, log } = c.get('core');
+  try {
+    const { cartId } = await shopperOf(c);
+    const { coupons } = await cart.getState(cartId);
+    if (coupons.length === 0) await cart.applyCoupon(cartId, code);
+    return coupons.length === 0 || coupons.includes(code.toLowerCase());
+  } catch (error) {
+    // An amount that the cart doesn't reach yet is nothing unusual.
+    if (!(error instanceof SpcndError)) log.error('marketing: no cart', { error: String(error) });
+    return false;
+  }
+}
+
+/** /api/v1/marketing: for staff. */
+function staffRoutes({ list, displays, marketing }: Deps) {
+  const app = createRouter();
+
+  app.get('/people', async (c) => {
+    const { page, perPage } = pageQuery(c);
+    const { status, search } = c.req.query();
+    const found = await list.people({ status, search, page, perPage });
+    setListHeaders(c, found.total, found.totalPages, page);
+    return c.json(found.items);
+  });
+  app.get('/people/:id', async (c) => c.json(await list.person(intParam(c, 'id'))));
+  app.post('/people/:id/leave', async (c) => {
+    const id = intParam(c, 'id');
+    await list.remove(id);
+    return c.json(await list.person(id));
+  });
+
+  app.get('/displays', async (c) => c.json(await displays.list()));
+  app.post('/displays', async (c) => c.json(await displays.create(await c.req.json()), 201));
+  app.get('/displays/:id', async (c) => c.json(await displays.get(intParam(c, 'id'))));
+  app.put('/displays/:id', async (c) =>
+    c.json(await displays.update(intParam(c, 'id'), await c.req.json())),
+  );
+  app.delete('/displays/:id', async (c) => {
+    await displays.delete(intParam(c, 'id'));
+    return c.json({ deleted: true });
+  });
+
+  app.get('/settings', async (c) => c.json(await marketing.get()));
+  app.put('/settings', async (c) => c.json(await marketing.save(await c.req.json())));
+
+  return app;
+}

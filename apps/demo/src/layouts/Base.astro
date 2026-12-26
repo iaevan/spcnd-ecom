@@ -1,8 +1,10 @@
 ---
 interface Props {
   title?: string;
+  /** What search engines show under the title. */
+  description?: string;
 }
-const { title = 'spcnd demo store' } = Astro.props;
+const { title = 'spcnd demo store', description } = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
@@ -10,6 +12,7 @@ const { title = 'spcnd demo store' } = Astro.props;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
+    {description && <meta name="description" content={description} />}
     <style is:global>
       * { box-sizing: border-box; }
       body { margin: 0; font-family: system-ui, sans-serif; color: #18181b; background: #fafafa; }
