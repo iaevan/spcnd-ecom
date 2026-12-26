@@ -156,7 +156,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
   const container = new Container();
   const log = config.logger ?? new ConsoleLogger();
   const settings = new SettingsService(db);
-  const jobs = new ScheduledJobs();
+  const jobs = new ScheduledJobs(log);
 
   const sessions = config.sessionStore ?? new DbSessionStore(db);
   const cache = config.cacheAdapter ?? new MemoryCacheAdapter();
