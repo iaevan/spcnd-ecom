@@ -78,10 +78,22 @@ export interface StoreProductDetails extends StoreProduct {
   seoDescription: string;
 }
 
+/** The cart with an address: the ways to ship there, and what it comes to. */
+export interface CheckoutPreview extends StoreCart {
+  shippingRates: { rateId: string; label: string; costMinor: number }[];
+  shippingRateId: string | null;
+  /** Why the shop can't ship to the address, or null. */
+  shippingProblem: string | null;
+}
+
 export interface CheckoutPayload {
   billing: Record<string, string>;
   shipping?: Record<string, string>;
   shipToDifferentAddress?: boolean;
+  /** One of the preview's `shippingRates`; the first one without it. */
+  shippingRateId?: string;
+  /** The total the shopper saw. The order is refused when it has changed. */
+  totalMinor?: number;
   paymentMethod?: string;
   customerNote?: string;
   createAccount?: boolean;
@@ -176,6 +188,12 @@ export function createClient(options: SpcndClientOptions = {}) {
           method: 'DELETE',
         }),
     },
+    /** Ask again after every change to the address or the way to ship. */
+    previewCheckout: (payload: CheckoutPayload) =>
+      request<CheckoutPreview>('/api/store/checkout/preview', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
     checkout: (payload: CheckoutPayload) =>
       request<CheckoutResult>('/api/store/checkout', {
         method: 'POST',

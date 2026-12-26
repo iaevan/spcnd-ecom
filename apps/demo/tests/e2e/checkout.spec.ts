@@ -17,8 +17,7 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   await expect(page.getByTestId('cart-table')).toContainText('Nebula Tee');
   await page.getByTestId('coupon-input').fill('welcome10');
   await page.getByRole('button', { name: 'Apply' }).click();
-  // 25.00 − 10% = 22.50 + CA tax 7.25% (1.63) + flat rate 5.00 = 29.13 at checkout;
-  // the cart (no address yet) shows 22.50 + tax at base location.
+  // No address yet, so 25.00 − 10% = 22.50 and the tax at the shop's own place.
   await expect(page.getByTestId('cart-total')).toContainText('$');
 
   // Checkout with COD.
@@ -30,6 +29,9 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   await page.locator('input[name="city"]').fill('San Francisco');
   await page.locator('input[name="postcode"]').fill('94103');
   await page.getByTestId('billing-email').fill('ada@example.com');
+  // What it comes to is there before the order is: 22.50 + 5.00 shipping, and 7.25% tax on both.
+  await expect(page.getByTestId('checkout-shipping')).toContainText('Flat rate');
+  await expect(page.getByTestId('checkout-total')).toHaveText('$29.49');
   await page.getByTestId('place-order').click();
 
   // Thank-you page with the order number.
@@ -53,10 +55,12 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   const order = (await response.json()) as {
     status: string;
     discountTotal: string;
+    total: string;
     items: { type: string; name: string }[];
   };
   expect(order.status).toBe('processing');
   expect(Number(order.discountTotal)).toBeCloseTo(2.5, 2);
+  expect(Number(order.total)).toBeCloseTo(29.49, 2);
   expect(order.items.some((i) => i.type === 'coupon' && i.name === 'welcome10')).toBeTruthy();
 
   // Analytics + reports picked it up.

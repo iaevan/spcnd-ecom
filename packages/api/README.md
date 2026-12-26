@@ -38,4 +38,9 @@ Then give its `id` to a product as `imageId`, or in `galleryImageIds`. The kind
 of file is read from its bytes: JPG, PNG, WebP, GIF or AVIF. The file is kept
 as it is sent, with any place a phone wrote into it, so shrink photos first.
 
+A checkout page asks `POST /api/store/checkout/preview` with the address, after
+every change to it, for the ways to ship there, the tax and the total. Send the
+chosen `shippingRateId` and the `totalMinor` that you showed along with the
+order: when the total has changed since, the order is refused.
+
 Part of [spcnd-ecom](../../README.md).
