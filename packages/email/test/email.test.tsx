@@ -106,6 +106,27 @@ describe('email package', () => {
     await core.close();
   });
 
+  it('says nothing about a checkout that was never paid for', async () => {
+    const transport = new ConsoleTransport();
+    const core = await createCore(transport);
+    await core.settings.set('merchant_email', 'owner@store.test');
+    const product = await core.products.create({ name: 'Widget', regularPrice: '25.0000' });
+    await core.cart.addToCart('e1', { productId: product.id });
+    const order = await core.orders.createFromCart(await core.cart.calculate('e1'), {
+      billing: BILLING,
+      createdVia: 'checkout',
+    });
+    await core.orders.setStatus(order.id, 'cancelled');
+    expect(transport.sent).toHaveLength(0);
+
+    // An order both of them have heard about.
+    await core.orders.setStatus(order.id, 'on-hold');
+    transport.sent.length = 0;
+    await core.orders.setStatus(order.id, 'cancelled');
+    expect(transport.sent.map((m) => m.to).sort()).toEqual([BILLING.email, 'owner@store.test']);
+    await core.close();
+  });
+
   it('respects per-template enabled config and placeholder overrides', async () => {
     const transport = new ConsoleTransport();
     const core = await createCore(transport);
