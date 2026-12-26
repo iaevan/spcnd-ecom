@@ -30,8 +30,8 @@
   "dependencies": {
     "@spacendigital/types": "workspace:*",
     "better-sqlite3": "^13.2.0",
-    "drizzle-orm": "^0.44.2",
-    "mysql2": "^3.14.1",
+    "drizzle-orm": "^0.45.4",
+    "mysql2": "^3.27.0",
     "pg": "^8.16.0"
   },
   "devDependencies": {
