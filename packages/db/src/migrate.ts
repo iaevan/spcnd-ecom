@@ -37,10 +37,17 @@ function splitStatements(script: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-function listMigrationFiles(dir: string): string[] {
+export interface MigrationFile {
+  /** File name without `.sql`, e.g. `0001_initial`. */
+  name: string;
+  sql: string;
+}
+
+function readMigrationFiles(dir: string): MigrationFile[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.sql') && !f.endsWith('.down.sql'))
-    .sort();
+    .sort()
+    .map((f) => ({ name: f.replace(/\.sql$/, ''), sql: readFileSync(join(dir, f), 'utf8') }));
 }
 
 async function appliedNames(db: SpcndDb): Promise<Set<string>> {
@@ -54,17 +61,21 @@ function nowValue(db: SpcndDb): string {
     : new Date().toISOString();
 }
 
-/** Apply all pending migrations. Returns the applied migration names. */
-export async function migrate(db: SpcndDb, opts: { dir?: string } = {}): Promise<string[]> {
-  const dir = opts.dir ?? defaultMigrationsDir(db.dialect);
+/**
+ * Apply all pending migrations. Returns the applied migration names. Pass
+ * `files` where there is no disk to read them from (Workers).
+ */
+export async function migrate(
+  db: SpcndDb,
+  opts: { dir?: string; files?: MigrationFile[] } = {},
+): Promise<string[]> {
+  const files = opts.files ?? readMigrationFiles(opts.dir ?? defaultMigrationsDir(db.dialect));
   await db.exec(CREATE_MIGRATIONS_TABLE[db.dialect] as string);
   const done = await appliedNames(db);
   const applied: string[] = [];
-  for (const file of listMigrationFiles(dir)) {
-    const name = file.replace(/\.sql$/, '');
+  for (const { name, sql } of files) {
     if (done.has(name)) continue;
-    const sqlScript = readFileSync(join(dir, file), 'utf8');
-    for (const statement of splitStatements(sqlScript)) {
+    for (const statement of splitStatements(sql)) {
       await db.exec(statement);
     }
     const placeholder = db.dialect === 'postgres' ? '($1, $2)' : '(?, ?)';

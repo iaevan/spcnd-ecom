@@ -79,7 +79,10 @@ export const EmailPlugin = defineSpcndPlugin({
       }
     };
 
-    bus.on(orderStatusChanged, async ({ orderId, from, to }) => {
+    bus.on(orderStatusChanged, async ({ orderId, from, to, order }) => {
+      // Nobody has had an email about a checkout that was never paid for, so
+      // nobody needs to hear that it's gone.
+      const unheardOf = from === 'pending' && order.createdVia === 'checkout';
       // Merchant "new order": pending/failed → processing|completed|on-hold, once.
       if (
         ['pending', 'failed'].includes(from) &&
@@ -89,7 +92,7 @@ export const EmailPlugin = defineSpcndPlugin({
           await send('new_order', { orderId });
         }
       }
-      if (to === 'cancelled' && ['pending', 'on-hold'].includes(from)) {
+      if (to === 'cancelled' && ['pending', 'on-hold'].includes(from) && !unheardOf) {
         await send('cancelled_order', { orderId });
       }
       if (to === 'failed') {
@@ -101,7 +104,7 @@ export const EmailPlugin = defineSpcndPlugin({
         await send('customer_processing_order', { orderId });
       }
       if (to === 'completed') await send('customer_completed_order', { orderId });
-      if (to === 'cancelled') await send('customer_cancelled_order', { orderId });
+      if (to === 'cancelled' && !unheardOf) await send('customer_cancelled_order', { orderId });
     });
 
     bus.on(orderFullyRefunded, async ({ orderId }) => {

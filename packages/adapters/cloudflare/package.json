@@ -1,0 +1,39 @@
+{
+  "name": "@spacendigital/cloudflare",
+  "version": "0.1.0",
+  "description": "Run a spcnd-ecom shop on Cloudflare Workers, with its database in a Durable Object",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "spcnd-cloudflare-admin": "./scripts/copy-admin.mjs"
+  },
+  "files": ["dist", "scripts/copy-admin.mjs"],
+  "scripts": {
+    "build": "node scripts/embed-migrations.mjs && tsc -p tsconfig.json",
+    "typecheck": "node scripts/embed-migrations.mjs && tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/embed-migrations.mjs && vitest run"
+  },
+  "dependencies": {
+    "@spacendigital/api": "workspace:*",
+    "@spacendigital/auth": "workspace:*",
+    "@spacendigital/db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "spcnd-ecom": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  }
+}

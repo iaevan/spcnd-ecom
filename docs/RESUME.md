@@ -34,8 +34,8 @@ Not verified in this pass: the Playwright e2e suite (no browser could be
 downloaded in the build environment) and the Postgres/MySQL integration runs
 (no database servers available). Run both before a release.
 
-Open for later: the Next.js adapter is still a stub (planned after v1);
-Cloudflare Workers support is the v2 goal (`docs/EDGE_V2_HARDENING.md`).
+Open for later: the Next.js adapter is still a stub (planned after v1). On Cloudflare
+Workers (`packages/adapters/cloudflare`): picture storage on R2 and a storefront.
 
 ---
 

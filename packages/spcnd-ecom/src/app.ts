@@ -5,7 +5,7 @@ import {
   type AuthPluginOptions,
   type AuthService,
   createAuthPlugin,
-  hashPassword,
+  pbkdf2,
 } from '@spacendigital/auth';
 import {
   type EmailTransport,
@@ -86,9 +86,8 @@ export async function createSpcndApp(config: SpcndAppConfig): Promise<SpcndApp> 
     await migrate(db, dir ? { dir } : undefined);
   }
   if (config.seed) {
-    await runSeed(db, config.seed, {
-      hashPassword: (pw) => hashPassword(pw, config.auth?.passwordIterations),
-    });
+    const passwords = config.auth?.passwords ?? pbkdf2(config.auth?.passwordIterations);
+    await runSeed(db, config.seed, { hashPassword: (pw) => passwords.hash(pw) });
   }
 
   const builtins = config.builtinPlugins ?? [

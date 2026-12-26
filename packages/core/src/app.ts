@@ -27,7 +27,7 @@ import { retentionJobs } from './gdpr/exporters.js';
 import { ScheduledJobs } from './jobs/scheduled.js';
 import { MediaService } from './media/media-service.js';
 import { OrderService } from './orders/order-service.js';
-import { MemoryQueueAdapter } from './queue/memory-queue.js';
+import { DbQueueAdapter } from './queue/db-queue.js';
 import { DbSearchAdapter } from './search/db-search.js';
 import {
   ANALYTICS_SYNC,
@@ -160,7 +160,7 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
 
   const sessions = config.sessionStore ?? new DbSessionStore(db);
   const cache = config.cacheAdapter ?? new MemoryCacheAdapter();
-  const queue = config.queueAdapter ?? new MemoryQueueAdapter();
+  const queue = config.queueAdapter ?? new DbQueueAdapter({ db, log });
   const search = config.searchAdapter ?? new DbSearchAdapter(db);
 
   container.register(SPCND_DB, db);
@@ -264,13 +264,17 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
       },
     });
   }
-  const memoryQueue = queue instanceof MemoryQueueAdapter ? queue : null;
-  if (memoryQueue) {
+  jobs.register({
+    name: 'orders.cancel-unpaid',
+    schedule: '*/5 * * * *',
+    run: () => orders.cancelUnpaid(),
+  });
+  if (queue.runPending) {
     jobs.register({
       name: 'queue.run-pending',
-      schedule: '*/5 * * * *',
+      schedule: '* * * * *',
       run: async () => {
-        await memoryQueue.runPending();
+        await queue.runPending?.();
       },
     });
   }
