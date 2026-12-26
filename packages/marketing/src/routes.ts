@@ -23,7 +23,8 @@ import { formHtml, wordsOf } from './forms.js';
 import { type PageContent, page } from './html.js';
 import { CSS } from './look.js';
 import type { MailingList, SignUp } from './mailing-list.js';
-import { script } from './script.generated.js';
+import { popUpHtml } from './pop-ups.js';
+import { over, script } from './script.generated.js';
 import type { MarketingSettingsStore } from './settings.js';
 
 export const SIGN_UPS = 'marketing.sign-up';
@@ -78,20 +79,27 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     const shown = await Promise.all(
       (await displays.shown()).map(async (display) => {
         const { id, kind, place, rules } = display;
-        const html =
-          kind === 'bar'
-            ? await barHtml(settings, all, display)
-            : await formHtml(settings, words, display);
-        return { id, kind, place, rules, html };
+        if (kind === 'form') {
+          return { id, kind, place, rules, html: await formHtml(settings, words, display) };
+        }
+        if (kind === 'bar') {
+          return { id, kind, place, rules, html: await barHtml(settings, all, display) };
+        }
+        const never = [...(rules?.never ?? []), ...all.quietPages];
+        const html = await popUpHtml(settings, all, display);
+        return { id, kind, place, rules: { ...rules, never }, html };
       }),
     );
     c.header('Cache-Control', 'public, max-age=300');
     return c.json({ css: CSS, displays: shown });
   });
-  app.get('/script.js', (c) => {
-    c.header('Cache-Control', 'public, max-age=3600');
-    return c.body(script, 200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-  });
+  // The first one asks for the second by this name, beside itself.
+  for (const [name, code] of Object.entries({ 'script.js': script, 'over.js': over })) {
+    app.get(`/${name}`, (c) => {
+      c.header('Cache-Control', 'public, max-age=3600');
+      return c.body(code, 200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    });
+  }
 
   /**
    * An address from a form. Whoever sends it learns nothing about it: the answer comes

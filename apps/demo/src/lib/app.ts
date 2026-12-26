@@ -133,12 +133,10 @@ async function boot(): Promise<DemoApp> {
       link: '/shop',
       rules: { never: ['/checkout'] },
     });
-    await displays.create({
-      name: 'Footer',
-      live: true,
-      words: { title: '10% off your first order' },
-      offer: { type: 'percent', amount: '10', prefix: 'WELCOME', daysValid: 30 },
-    });
+    const offer = { type: 'percent', amount: '10', prefix: 'WELCOME', daysValid: 30 };
+    const words = { title: '10% off your first order' };
+    await displays.create({ name: 'Footer', live: true, words, offer });
+    await displays.create({ name: 'Welcome', kind: 'popup', live: true, words, offer });
   }
   const repaired = await repairPlaceholderPasswords(app, adminPassword);
   if (!fromEnv && (firstBoot || repaired)) {

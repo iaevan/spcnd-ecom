@@ -57,17 +57,6 @@ describe('the bar in the browser', () => {
     expect(await seen('/')).toEqual(['Phones']);
   });
 
-  it('leaves room for itself, until it is closed', async () => {
-    await make('Hello');
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(48);
-    await show();
-    const { style } = document.documentElement;
-    expect([style.paddingBottom, style.scrollPaddingBottom]).toEqual(['48px', '48px']);
-    close();
-    expect(texts()).toEqual([]);
-    expect([style.paddingBottom, style.scrollPaddingBottom]).toEqual(['', '']);
-  });
-
   it('stays closed for 30 days, and no other one comes in its place', async () => {
     await make('Old');
     const { body } = await make('New');

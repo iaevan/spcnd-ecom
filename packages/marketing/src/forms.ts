@@ -14,6 +14,10 @@ export interface Content {
 /** A text of the owner's, with the name of the shop in it. */
 export const named = (text: string, shop: string) => text.replaceAll('{shop}', () => shop);
 
+/** Where a link goes. One to `#popup-3` opens a pop-up, and says so. */
+export const hrefOf = (link: string | null) =>
+  ` href="${escapeHtml(link ?? '')}"${link?.startsWith('#popup-') ? ' aria-haspopup="dialog"' : ''}`;
+
 /** The display's own colour or the shop's, and letters that can be read on it. */
 export async function colorsOf(settings: SettingsService, { color }: Content): Promise<string> {
   const main = color ?? (await themeOf(settings)).main;

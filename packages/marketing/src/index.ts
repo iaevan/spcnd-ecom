@@ -14,7 +14,7 @@ import {
 import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { eq, notExists } from 'drizzle-orm';
 import { barHtml, closedBefore } from './bars.js';
-import { barFor } from './client/index.js';
+import { newest } from './client/over.js';
 import { Codes } from './codes.js';
 import { Displays } from './displays.js';
 import { formHtml } from './forms.js';
@@ -77,8 +77,8 @@ export const MarketingPlugin = defineSpcndPlugin({
       },
       async top(path) {
         const shown = await displays.shown();
-        const phone = barFor(shown, path, 'phone');
-        const computer = barFor(shown, path, 'computer');
+        const phone = newest(shown, 'bar', path, 'phone');
+        const computer = newest(shown, 'bar', path, 'computer');
         const all = { ...(await marketing.get()), words: await marketing.words() };
         const html = async (bar: typeof phone, device?: Rules['device']) =>
           bar ? (await barHtml(settings, all, bar, device)) + closedBefore(bar.id) : '';
@@ -86,7 +86,9 @@ export const MarketingPlugin = defineSpcndPlugin({
           phone?.id === computer?.id
             ? await html(phone)
             : (await html(phone, 'phone')) + (await html(computer, 'computer'));
-        return bars && style + bars;
+        // Without one, the script has nothing to ask for.
+        const popUps = shown.some(({ kind }) => kind === 'popup');
+        return (bars && style + bars) + (popUps ? '<i hidden data-spcnd-pop-ups></i>' : '');
       },
     });
 

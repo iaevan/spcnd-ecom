@@ -1,7 +1,7 @@
 # @spacendigital/marketing
 
 An email list that people join and leave by themselves, with a record of what each of them agreed to,
-and a bar across the page for what everyone should know.
+a bar across the page for what everyone should know, and a pop-up that knows its place.
 A shop without this package does exactly what it did before.
 
 ```ts
@@ -62,14 +62,15 @@ import { SignUpForm } from '@spacendigital/marketing/react';
 All three show the same form. In Astro it's in the page from the start and works without JavaScript. In
 the other two it comes a moment later, so give its place a `min-height` if things below it may not move.
 It takes the font, size and colour of the page around it, and its button the shop's own colour
-(`email_base_color`). The script is less than 2 KB, and nothing comes from another company's server.
+(`email_base_color`). The script is less than 2 KB. A second one of 2 KB comes only in a shop that has a
+bar or a pop-up. Nothing comes from another company's server.
 
 After a sign-up that puts a code in the cart, the page gets the event `spcnd:cart-updated`.
 
 | In a display | |
 | --- | --- |
 | `name` | For the owner |
-| `kind` | `form` unless given, or `bar` |
+| `kind` | `form` unless given, or `bar`, or `popup` |
 | `place` | Where in the pages a form stands: `footer` unless given |
 | `live`, `startsAt`, `endsAt` | Whether it's on, and from when to when |
 | `words` | `title`, `text`, `button`, `promise`. What isn't there comes from the settings |
@@ -113,6 +114,36 @@ settings. The browser keeps the number of the bar and that date for it, and noth
 
 The newest bar that fits the page and the screen shows, never two. Closing it doesn't bring up another.
 
+## The pop-up
+
+A box in the corner of a computer's screen, or along the bottom of a phone's, with the sign-up form:
+
+```http
+POST /api/v1/marketing/displays
+{ "name": "Welcome", "kind": "popup", "live": true, "words": { "title": "10% off your first order" },
+  "offer": { "type": "percent", "amount": "10" } }
+```
+
+It comes with the same component or script as the bar. Unless the owner changes something:
+
+- It waits for the second page of a visit, and three seconds then. On the first page it comes only to
+  someone who read half of a long one.
+- It comes once a visit, never over an open dialog, and stays away for 30 days after closing. After a
+  sign-up it doesn't come back to that browser.
+- It never comes to the cart, the checkout, the login or someone's account. These are the `quietPages`
+  in the settings, for a shop whose pages have other names.
+- It doesn't take the focus. The page can still be read, and on a phone two thirds of it stay free.
+- A browser that keeps nothing gets none, because it would come back on every page.
+
+| In a pop-up | |
+| --- | --- |
+| `words` | Like in a form. The title is also its name for screen readers |
+| `link` | A link instead of the form, with `button` for its words |
+| `rules` | `only`, `never` and `device` like for a bar. `page`: 1, 2 or 3. `wait`: seconds. `leaving`: on a computer, wait until someone is about to leave |
+
+A link to `#popup-3`, in a bar or anywhere in the shop's pages, opens pop-up 3 as a dialog, also for
+someone who closed it before.
+
 ## A code for joining
 
 A display can give each new subscriber a discount code of their own:
@@ -150,7 +181,7 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 | For the shop's pages | |
 | --- | --- |
 | `GET /api/store/marketing/displays` | What's on now, as HTML. The same for everyone, so it may be kept for five minutes |
-| `GET /api/store/marketing/script.js` | The script for shops without a framework |
+| `GET /api/store/marketing/script.js`, `over.js` | The script for shops without a framework, and what it loads for a bar or a pop-up |
 | `POST /api/store/marketing/signups` | `email`, and `display` or `form` to say where it happened. As JSON it answers `{ message, code }`. A plain form without JavaScript gets a page. Hide a field called `website`: who fills it in is a machine |
 | `GET`, `POST /api/store/marketing/confirm?t=…` | The page with the button, and the button |
 | `GET`, `POST /api/store/marketing/leave?t=…` | The same for leaving |
@@ -161,7 +192,7 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 | `GET /people/{id}` | One person, with everything they agreed to and their codes |
 | `POST /people/{id}/leave` | Take someone off |
 | `GET`, `POST /displays`, and `GET`, `PUT`, `DELETE /displays/{id}` | What the shop shows, with what its codes sold |
-| `GET`, `PUT /settings` | `confirm`, `rememberDays`, and `words`: every text that a shopper reads |
+| `GET`, `PUT /settings` | `confirm`, `rememberDays`, `quietPages`, and `words`: every text that a shopper reads |
 
 A visitor can send ten sign-ups in ten minutes. That needs `x-forwarded-for`, which the server in front
 of the shop sets. Without it there is no such limit, only the three emails a day for each address.

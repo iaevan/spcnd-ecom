@@ -52,8 +52,14 @@ export interface MarketingSettings {
   confirm: boolean;
   /** For how long something stays away that a visitor closed. 0 is until they close the tab. */
   rememberDays: number;
+  /** Pages that never get a pop-up. */
+  quietPages: string[];
   words: Words;
 }
+
+const QUIET = ['/cart', '/checkout', '/account', '/my-account', '/login', '/register'].flatMap(
+  (page) => [page, `${page}/*`],
+);
 
 const KEY = 'marketing';
 const MAX_LENGTH = 1000;
@@ -62,6 +68,13 @@ const wrong = (message: string) => new SpcndError(message, 'invalid_marketing_se
 
 const isDays = (value: unknown): value is number =>
   Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 365;
+
+/** Whether it's a list of addresses in the shop. */
+export function isPages(value: unknown): value is string[] {
+  const isPage = (page: unknown) =>
+    typeof page === 'string' && page.startsWith('/') && page.length <= 200;
+  return Array.isArray(value) && value.length <= 50 && value.every(isPage);
+}
 
 function isLanguage(text: string): boolean {
   try {
@@ -76,8 +89,8 @@ export class MarketingSettingsStore {
   constructor(private readonly settings: SettingsService) {}
 
   async get(): Promise<MarketingSettings> {
-    const { confirm = true, rememberDays = 30, words } = await this.changes();
-    return { confirm, rememberDays, words: { ...DEFAULT_WORDS, ...words } };
+    const { confirm = true, rememberDays = 30, quietPages = QUIET, words } = await this.changes();
+    return { confirm, rememberDays, quietPages, words: { ...DEFAULT_WORDS, ...words } };
   }
 
   /** The words as they are shown, with the name of the shop in them. */
@@ -93,14 +106,18 @@ export class MarketingSettingsStore {
   async save(input: {
     confirm?: unknown;
     rememberDays?: unknown;
+    quietPages?: unknown;
     words?: unknown;
   }): Promise<MarketingSettings> {
-    const { confirm, rememberDays, words = {} } = input;
+    const { confirm, rememberDays, quietPages, words = {} } = input;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       throw wrong('confirm is true or false.');
     }
     if (rememberDays !== undefined && !isDays(rememberDays)) {
       throw wrong('rememberDays is a whole number from 0 to 365.');
+    }
+    if (quietPages !== undefined && !isPages(quietPages)) {
+      throw wrong('quietPages is a list of at most 50 pages like "/cart" or "/account/*".');
     }
     if (typeof words !== 'object' || words === null) {
       throw wrong('words is an object with a text for each name.');
@@ -123,16 +140,15 @@ export class MarketingSettingsStore {
     await this.settings.set(KEY, {
       confirm: confirm ?? saved.confirm,
       rememberDays: rememberDays ?? saved.rememberDays,
+      quietPages: quietPages ?? saved.quietPages,
       words: all,
     });
     return this.get();
   }
 
-  private async changes(): Promise<{
-    confirm?: boolean;
-    rememberDays?: number;
-    words?: Partial<Words>;
-  }> {
+  private async changes(): Promise<
+    Partial<Omit<MarketingSettings, 'words'>> & { words?: Partial<Words> }
+  > {
     return JSON.parse((await this.settings.getString(KEY)) || '{}');
   }
 }

@@ -9,9 +9,9 @@ export type Action = 'asked' | 'agreed' | 'left';
 
 /**
  * What the shop shows. A form stands in the page, where the shop's theme has a place for
- * it. A bar goes across the top.
+ * it. A bar goes across the top, and a pop-up over the page, in the corner.
  */
-export type Kind = 'form' | 'bar';
+export type Kind = 'form' | 'bar' | 'popup';
 
 /** The owner's own texts. What isn't there comes from the settings. */
 export interface DisplayWords {
@@ -21,12 +21,18 @@ export interface DisplayWords {
   promise?: string;
 }
 
-/** Where a bar shows. Pages are addresses in the shop, and `/blog/*` is all below `/blog/`. */
+/** Where a bar or a pop-up shows. Pages are addresses in the shop, and `/blog/*` is all below `/blog/`. */
 export interface Rules {
   only?: string[];
   never?: string[];
   /** Both unless given. */
   device?: 'phone' | 'computer';
+  /** A pop-up waits for this page of a visit: 1, 2 or 3. */
+  page?: number;
+  /** For how many seconds it waits then. */
+  wait?: number;
+  /** On a computer, it waits until someone is about to leave instead. */
+  leaving?: boolean;
 }
 
 /** What a display gives to new subscribers. Amounts are like `'10.0000'`. */

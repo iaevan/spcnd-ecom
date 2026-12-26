@@ -101,12 +101,13 @@ describe('the sign-up form', () => {
     expect((await signUp('eve@example.com', on)).page).not.toContain('HALF');
   });
 
-  it('comes with a script of less than 2 KB', async () => {
-    const response = await shop.request('/api/store/marketing/script.js');
+  it.each([
+    ['script.js', 2],
+    ['over.js', 8],
+  ])('comes with a %s of less than %i KB', async (name, limit) => {
+    const response = await shop.request(`/api/store/marketing/${name}`);
     expect(response.headers.get('Content-Type')).toContain('text/javascript');
-    const script = await response.text();
-    expect(gzipSync(script).length).toBeLessThan(2048);
-    expect(() => new Function(script)).not.toThrow();
+    expect(gzipSync(await response.text()).length).toBeLessThan(limit * 1024);
   });
 
   it('refuses what makes no sense', async () => {

@@ -3,18 +3,11 @@
  * the pages work without it: a form then sends itself and gets a page back.
  */
 
-import type { Rules } from '../tables.js';
+import type { Display } from './over.js';
 
 interface Shown {
   css: string;
   displays: Display[];
-}
-interface Display {
-  id: number;
-  kind: string;
-  place: string;
-  rules: Rules | null;
-  html: string;
 }
 interface Answer {
   message: string;
@@ -24,7 +17,8 @@ interface Answer {
 const API = '/api/store/marketing';
 const FORM = 'form[data-spcnd-sign-up]';
 const PLACE = '[data-spcnd-form]';
-const BAR = '[data-spcnd-bar]';
+const CLOSABLE = '[data-spcnd-closable]';
+const BAR = '.spcnd-m-bar';
 /** What the browser remembers a closed display by. */
 export const CLOSED = 'spcnd-m-closed-';
 
@@ -50,7 +44,7 @@ export async function start(root: ParentNode = document, base = ''): Promise<voi
     return [...self, ...root.querySelectorAll<HTMLElement>(selector)];
   };
   for (const form of within(FORM)) takeOver(form as HTMLFormElement, base);
-  for (const bar of within(BAR)) closable(bar);
+  for (const one of within(CLOSABLE)) closable(one);
 
   const places = within(PLACE).filter((place) => !place.firstChild);
   if (!places.length) return;
@@ -66,8 +60,9 @@ export async function start(root: ParentNode = document, base = ''): Promise<voi
 }
 
 /**
- * Shows the bar for this page, when the server didn't. It lies over the bottom edge then,
- * because at the top it would push the page down. `signal` takes it away again.
+ * Shows what lies over this page: the bar, when the server didn't put it in, and the pop-up
+ * when its moment comes. Call it once for each page that someone looks at. `signal` takes
+ * it all away again.
  */
 export async function show(
   base = '',
@@ -75,66 +70,41 @@ export async function show(
   signal?: AbortSignal,
 ): Promise<void> {
   const { css, displays } = await shown(base);
-  const device = matchMedia('(min-width:48rem)').matches ? 'computer' : 'phone';
-  const bar = barFor(displays, path, device);
-  if (!bar || isClosed(bar.id) || signal?.aborted || document.querySelector(BAR)) return;
-  const box = document.createElement('div');
-  box.className = 'spcnd-m-below';
-  box.innerHTML = `<style>${css}</style>${bar.html}`;
-  document.body.append(box);
-  // So that the end of the page, and what has the focus, isn't under it.
-  const { style } = document.documentElement;
-  style.paddingBottom = style.scrollPaddingBottom = `${box.offsetHeight}px`;
-  const remove = () => {
-    box.remove();
-    style.paddingBottom = style.scrollPaddingBottom = '';
-  };
-  closable(box.querySelector(BAR) as HTMLElement, remove);
-  signal?.addEventListener('abort', remove);
+  if (displays.every(({ kind }) => kind === 'form')) return;
+  const { over } = await import('./over.js');
+  if (signal?.aborted) return;
+  const begin = (box: HTMLElement) => start(box, base);
+  await over(css, displays, { path, signal, start: begin, remember, remembers });
 }
 
-/** The newest bar for a page and a kind of screen. */
-export const barFor = <T extends { kind: string; rules: Rules | null }>(
-  displays: T[],
-  path: string,
-  device: Rules['device'],
-): T | undefined =>
-  displays.find(
-    ({ kind, rules }) =>
-      kind === 'bar' && fits(rules ?? {}, path) && (rules?.device ?? device) === device,
-  );
-
-function fits({ only, never }: Rules, path: string): boolean {
-  const bare = (page: string) => page.replace(/\/+$/, '');
-  const isOne = (page: string) =>
-    page.endsWith('*') ? path.startsWith(page.slice(0, -1)) : bare(page) === bare(path);
-  return !never?.some(isOne) && (!only?.length || only.some(isOne));
-}
-
-/** Only the number of the display is kept, and until when. Nothing about the person. */
-function isClosed(id: number): boolean {
+/** Keeps a date under this name, and nothing about the person. Without days, in this tab. */
+function remember(name: string, days = 0): void {
   try {
-    const key = CLOSED + id;
-    return !!sessionStorage[key] || Number(localStorage[key]) > Date.now();
+    (days ? localStorage : sessionStorage)[name] = Date.now() + (days || 1e5) * 864e5;
+  } catch {
+    // Then it comes back on the next page.
+  }
+}
+
+function remembers(name: string): boolean {
+  try {
+    return Number(sessionStorage[name] ?? localStorage[name]) > Date.now();
   } catch {
     return false;
   }
 }
 
-function closable(bar: HTMLElement, remove = () => bar.remove()): void {
-  const id = Number(bar.dataset.spcndBar);
-  const days = Number(bar.dataset.days);
-  const button = bar.querySelector('button');
-  if (isClosed(id)) remove();
+function closable(one: HTMLElement): void {
+  const { spcndClosable, days } = one.dataset;
+  const name = CLOSED + spcndClosable;
+  const remove = () => (one.closest('.spcnd-m-over') ?? one).remove();
+  // The server doesn't know, and puts it in the page again.
+  if (one.matches(BAR) && remembers(name)) remove();
+  const button = one.querySelector<HTMLElement>('.spcnd-m-close');
   if (!button) return;
   button.onclick = () => {
     remove();
-    try {
-      if (days) localStorage[CLOSED + id] = Date.now() + days * 864e5;
-      else sessionStorage[CLOSED + id] = 1;
-    } catch {
-      // It comes back on the next page, because the browser keeps nothing.
-    }
+    remember(name, Number(days));
   };
 }
 
@@ -176,6 +146,8 @@ async function send(form: HTMLFormElement, base: string): Promise<[Answer | null
 
 /** The answer takes the place of the form, and the focus, so that it's read out. */
 function finish(form: HTMLFormElement, { message, code }: Answer): void {
+  // No more pop-ups for someone who signed up.
+  remember('spcnd-m-joined', 1e5);
   const box = document.createElement('div');
   box.className = form.className;
   box.tabIndex = -1;

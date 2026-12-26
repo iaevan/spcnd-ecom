@@ -7,13 +7,17 @@ import { defineConfig } from '@playwright/test';
  * database (SPCND_DB below).
  */
 const chromium = '/opt/pw-browsers/chromium';
+const baseURL = 'http://localhost:4321';
+/** Someone who is on the list already, so that no pop-up comes between a test and the shop. */
+const joined = [{ name: 'spcnd-m-joined', value: '9999999999999' }];
 
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 60_000,
   retries: 1,
   use: {
-    baseURL: 'http://localhost:4321',
+    baseURL,
+    storageState: { cookies: [], origins: [{ origin: baseURL, localStorage: joined }] },
     ...(existsSync(chromium) ? { launchOptions: { executablePath: chromium } } : {}),
   },
   webServer: {

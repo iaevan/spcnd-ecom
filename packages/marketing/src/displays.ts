@@ -3,6 +3,7 @@ import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
 import { type SQL, and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { isHex } from './html.js';
+import { isPages } from './settings.js';
 import { type DisplayWords, type Kind, type Offer, type Rules, tables } from './tables.js';
 
 /** What the shop shows to get people on the list, with what its codes sold. */
@@ -213,7 +214,7 @@ const FIELDS = [
   'offer',
 ] as const;
 
-const KINDS: readonly unknown[] = ['form', 'bar'] satisfies Kind[];
+const KINDS: readonly unknown[] = ['form', 'bar', 'popup'] satisfies Kind[];
 
 /** Only what is there, so that a change leaves the rest as it was. */
 function readDisplay(input: unknown): Partial<Fields> {
@@ -224,7 +225,7 @@ function readDisplay(input: unknown): Partial<Fields> {
     if (!fields.name) throw wrong('A display needs a name.');
   }
   if (given.kind !== undefined) {
-    if (!KINDS.includes(given.kind)) throw wrong(`The kind of a display is ${KINDS.join(' or ')}.`);
+    if (!KINDS.includes(given.kind)) throw wrong(`The kind of a display is ${KINDS.join(', ')}.`);
     fields.kind = given.kind as Kind;
   }
   if (given.place !== undefined) {
@@ -267,13 +268,12 @@ function readDisplay(input: unknown): Partial<Fields> {
 }
 
 function readRules(input: unknown): Rules {
-  const { only, never, device } = readObject(input, 'rules', ['only', 'never', 'device']);
+  const keys = ['only', 'never', 'device', 'page', 'wait', 'leaving'] as const;
+  const { only, never, device, page, wait, leaving } = readObject(input, 'rules', keys);
   const rules: Rules = {};
   for (const [key, pages] of Object.entries({ only, never })) {
     if (pages === undefined) continue;
-    const isPage = (page: unknown) =>
-      typeof page === 'string' && page.startsWith('/') && page.length <= 200;
-    if (!Array.isArray(pages) || pages.length > 50 || !pages.every(isPage)) {
+    if (!isPages(pages)) {
       throw wrong(`"${key}" is a list of at most 50 pages like "/shop" or "/blog/*".`);
     }
     rules[key as 'only' | 'never'] = pages;
@@ -283,6 +283,20 @@ function readRules(input: unknown): Rules {
       throw wrong('device is "phone" or "computer". Leave it out for both.');
     }
     rules.device = device;
+  }
+  if (page !== undefined) {
+    if (page !== 1 && page !== 2 && page !== 3) throw wrong('page is 1, 2 or 3.');
+    rules.page = page;
+  }
+  if (wait !== undefined) {
+    if (!Number.isInteger(wait) || !within(wait, 0, 600)) {
+      throw wrong('wait is a whole number of seconds, 600 at most.');
+    }
+    rules.wait = Number(wait);
+  }
+  if (leaving !== undefined) {
+    if (typeof leaving !== 'boolean') throw wrong('leaving is true or false.');
+    rules.leaving = leaving;
   }
   return rules;
 }
@@ -302,9 +316,17 @@ function readMoment(value: unknown, name: string): string | null {
 }
 
 /** What only shows once everything is there. */
-function checkWhole({ kind, words, startsAt, endsAt }: Omit<Fields, 'name'>) {
+function checkWhole({ kind, words, link, startsAt, endsAt }: Omit<Fields, 'name'>) {
   if (startsAt && endsAt && endsAt <= startsAt) throw wrong('A display ends after it starts.');
   if (kind === 'bar' && !words?.text) throw wrong('A bar needs a text.');
+  if (kind === 'popup') {
+    // It's how a screen reader names it.
+    if (words?.title === '') throw wrong('A pop-up needs a title.');
+    // The usual words are for the form.
+    if (link && !(words?.title && words.button)) {
+      throw wrong('A pop-up with a link needs a title and a button.');
+    }
+  }
 }
 
 function isOn({ live, startsAt, endsAt }: Row, grace: number): boolean {

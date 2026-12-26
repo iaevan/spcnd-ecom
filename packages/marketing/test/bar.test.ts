@@ -73,7 +73,7 @@ describe('the bar across the page', () => {
 
   it('stays closed for as long as the owner says', async () => {
     const id = await make('Hello');
-    expect(await on('/')).toContain(`data-spcnd-bar="${id}" data-days="30"`);
+    expect(await on('/')).toContain(`data-spcnd-closable="${id}" data-days="30"`);
     const words = { close: 'Zumachen', barLabel: 'Aktuell' };
     await shop.staff('PUT', '/settings', { rememberDays: 7, words });
     const html = await on('/');
