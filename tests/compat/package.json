@@ -12,6 +12,6 @@
     "@spacendigital/payments": "workspace:*",
     "@spacendigital/plugin-system": "workspace:*",
     "spcnd-ecom": "workspace:*",
-    "vitest": "^3.1.4"
+    "vitest": "^4.1.12"
   }
 }
