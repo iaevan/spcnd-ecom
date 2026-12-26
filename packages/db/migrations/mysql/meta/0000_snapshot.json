@@ -135,7 +135,7 @@
         },
         "consumer_secret": {
           "name": "consumer_secret",
-          "type": "varchar(43)",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -360,7 +360,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "count": {
           "name": "count",
@@ -566,7 +567,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "discount_type": {
           "name": "discount_type",
@@ -655,35 +657,40 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "product_ids": {
           "name": "product_ids",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "excluded_product_ids": {
           "name": "excluded_product_ids",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "product_categories": {
           "name": "product_categories",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "excluded_product_categories": {
           "name": "excluded_product_categories",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "date_created": {
           "name": "date_created",
@@ -2351,7 +2358,8 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "date_created": {
           "name": "date_created",
@@ -3314,7 +3322,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "sort_order": {
           "name": "sort_order",
@@ -3566,7 +3575,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "parent_id": {
           "name": "parent_id",
@@ -4308,7 +4318,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         }
       },
       "indexes": {
@@ -4447,8 +4458,8 @@
         }
       },
       "foreignKeys": {
-        "product_variation_attributes_variation_id_product_variations_id_fk": {
-          "name": "product_variation_attributes_variation_id_product_variations_id_fk",
+        "pva_variation_fk": {
+          "name": "pva_variation_fk",
           "tableFrom": "product_variation_attributes",
           "tableTo": "product_variations",
           "columnsFrom": [
@@ -4632,7 +4643,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "download_limit": {
           "name": "download_limit",
@@ -4691,14 +4703,16 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('{}')"
         },
         "downloads": {
           "name": "downloads",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         }
       },
       "indexes": {
@@ -4811,14 +4825,16 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "short_description": {
           "name": "short_description",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "sku": {
           "name": "sku",
@@ -5025,7 +5041,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         },
         "menu_order": {
           "name": "menu_order",
@@ -5069,7 +5086,8 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "download_limit": {
           "name": "download_limit",
@@ -5116,28 +5134,32 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('{}')"
         },
         "default_attributes": {
           "name": "default_attributes",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "attributes": {
           "name": "attributes",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "downloads": {
           "name": "downloads",
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('[]')"
         },
         "external_url": {
           "name": "external_url",
@@ -5754,7 +5776,8 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('')"
         }
       },
       "indexes": {
@@ -5903,7 +5926,8 @@
           "type": "json",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "('{}')"
         }
       },
       "indexes": {

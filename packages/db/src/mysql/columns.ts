@@ -1,4 +1,5 @@
-import { bigint, customType, decimal } from 'drizzle-orm/mysql-core';
+import { sql } from 'drizzle-orm';
+import { bigint, customType, decimal, text } from 'drizzle-orm/mysql-core';
 
 /** DECIMAL(19,4) money — mysql2 returns DECIMAL as string. */
 export const money = (name: string) => decimal(name, { precision: 19, scale: 4 });
@@ -40,3 +41,6 @@ export const ts = customType<{ data: string; driverData: Date | string }>({
 
 export const id = () => bigint('id', { mode: 'number' }).autoincrement().primaryKey();
 export const ref = (name: string) => bigint(name, { mode: 'number' });
+
+/** Required text that starts out empty. MySQL takes a default for TEXT only as an expression. */
+export const emptyText = (name: string) => text(name).notNull().default(sql`('')`);

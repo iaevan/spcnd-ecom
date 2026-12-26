@@ -9,6 +9,7 @@ import * as pgSchema from '../src/postgres/schema.js';
 import { runSeed } from '../src/seed.js';
 import { sqlite } from '../src/sqlite/connect.js';
 import * as sqliteSchema from '../src/sqlite/schema.js';
+import type { SpcndDb } from '../src/types.js';
 
 async function freshDb() {
   const db = await sqlite(':memory:').connect();
@@ -145,13 +146,46 @@ describe('dialect parity', () => {
       const sq = sqliteConfig((sqliteSchema as Record<string, any>)[key]);
       const pgc = pgConfig((pgSchema as Record<string, any>)[key]);
       const myc = mysqlConfig((mysqlSchema as Record<string, any>)[key]);
-      const cols = (c: { columns: { name: string; notNull: boolean }[] }) =>
-        c.columns.map((col) => `${col.name}:${col.notNull ? 'nn' : 'null'}`).sort();
+      const cols = (c: {
+        columns: { name: string; notNull: boolean; hasDefault: boolean; primary: boolean }[];
+      }) =>
+        c.columns
+          .map((col) => {
+            // SQLite fills in every integer primary key, so those always differ.
+            const filledIn = col.hasDefault && !col.primary;
+            return `${col.name}:${col.notNull ? 'nn' : 'null'}${filledIn ? ':default' : ''}`;
+          })
+          .sort();
       expect(pgc.name).toBe(sq.name);
       expect(myc.name).toBe(sq.name);
       expect(cols(pgc)).toEqual(cols(sq));
       expect(cols(myc)).toEqual(cols(sq));
     }
+  });
+
+  it('keeps every MySQL name within the 64 characters MySQL allows', () => {
+    const names = Object.values(mysqlSchema).flatMap((table) => {
+      const { foreignKeys, indexes, checks } = mysqlConfig(table);
+      return [
+        ...foreignKeys.map((key) => key.getName()),
+        ...indexes.map((index) => index.config.name),
+        ...checks.map((check) => check.name),
+      ];
+    });
+    expect(names.filter((name) => name.length > 64)).toEqual([]);
+  });
+
+  it('sends MySQL its migrations one statement at a time', async () => {
+    const sent: string[] = [];
+    const recorder = {
+      dialect: 'mysql',
+      exec: async (statement: string) => void sent.push(statement),
+      queryRaw: async () => [],
+    } as unknown as SpcndDb;
+    await migrate(recorder);
+    expect(sent.length).toBeGreaterThan(100);
+    // MySQL reads drizzle-kit's `--> statement-breakpoint` as a syntax error.
+    expect(sent.filter((statement) => statement.includes('-->'))).toEqual([]);
   });
 });
 

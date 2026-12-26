@@ -377,6 +377,12 @@ export class CouponService {
     amount: string,
   ): Promise<void> {
     const s = tx.schema;
+    // Before the insert: on MySQL that only shares the coupon's row, and two orders
+    // sharing it would each wait for the other to let go before updating it.
+    await tx.drizzle
+      .update(s.coupons)
+      .set({ usageCount: sql`${s.coupons.usageCount} + 1` })
+      .where(eq(s.coupons.id, coupon.id));
     await tx.drizzle.insert(s.couponUsage).values({
       couponId: coupon.id,
       orderId,
@@ -385,10 +391,6 @@ export class CouponService {
       amount,
       dateCreated: nowIso(),
     });
-    await tx.drizzle
-      .update(s.coupons)
-      .set({ usageCount: sql`${s.coupons.usageCount} + 1` })
-      .where(eq(s.coupons.id, coupon.id));
   }
 
   /** Reverse usage when an order is cancelled/refunded before completion. */

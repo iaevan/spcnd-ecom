@@ -13,6 +13,7 @@ await rollback(db, 1);
 
 The SQLite schema is the canonical typing; PostgreSQL and MySQL mirror it table
 for table (a parity test checks this). Search uses FTS5, tsvector or FULLTEXT
-depending on the dialect.
+depending on the dialect. MySQL has to be 8.0.13 or newer, the first version
+that takes a default value for text and JSON columns.
 
 Part of [spcnd-ecom](../../README.md).
