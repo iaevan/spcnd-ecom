@@ -58,6 +58,10 @@ const start = findVariation(choices, selected);
       for (const price of form.querySelectorAll<HTMLElement>('[data-variation]')) {
         price.hidden = Number(price.dataset.variation) !== variation?.id;
       }
+      if (variation) {
+        const detail = { id: variation.id, imageId: variation.imageId };
+        window.dispatchEvent(new CustomEvent('spcnd:variation-chosen', { detail }));
+      }
       const all = choices.options.every(({ name }) => values[name]);
       button.disabled = !variation?.available;
       button.textContent = variation?.available

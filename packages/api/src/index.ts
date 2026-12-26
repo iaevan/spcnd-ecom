@@ -13,6 +13,7 @@ import { LoginThrottle, apiKeyRoutes, authRoutes, requireStaff } from './auth.js
 import { type ApiEnv, createRouter, devTrustAllAuth, errorHandler } from './shared.js';
 import { type StorefrontOptions, storefrontRoutes } from './storefront.js';
 import { catalogRoutes } from './v1/catalog.js';
+import { mediaRoutes, pictureFiles } from './v1/media.js';
 import { orderRoutes } from './v1/orders.js';
 import { reviewRoutes } from './v1/reviews.js';
 import { storeAdminRoutes } from './v1/store-admin.js';
@@ -87,6 +88,7 @@ export function createRestV1(options: { devTrustAll?: boolean; throttle?: LoginT
   app.route('/', catalogRoutes());
   app.route('/', taxonomyRoutes());
   app.route('/', reviewRoutes());
+  app.route('/', mediaRoutes());
   app.route('/', orderRoutes());
   app.route('/', storeAdminRoutes());
   return app;
@@ -166,6 +168,7 @@ export function createApi(core: SpcndCore, options: CreateApiOptions = {}): Hono
     throttle,
   };
   app.route('/api/store', storefrontRoutes(storefrontOptions));
+  app.route('/api/media', pictureFiles());
   app.route('/api/webhooks', createWebhookRouter());
   app.get('/api/health', (c) => c.json({ ok: true }));
   return app;

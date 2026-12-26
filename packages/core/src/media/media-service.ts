@@ -1,10 +1,11 @@
 import type { SpcndDb } from '@spacendigital/db';
-import type { MediaSource } from '@spacendigital/types';
-import { and, asc, eq } from 'drizzle-orm';
+import type { MediaSource, PaginatedResult } from '@spacendigital/types';
+import { and, asc, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { Media } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import type { MediaAdapter } from '../services/interfaces.js';
 import { nowIso, randomString, slugify } from '../utils.js';
+import { readPicture } from './picture.js';
 
 export interface UploadMediaInput {
   fileName: string;
@@ -19,6 +20,21 @@ export interface AttachMediaInput {
   ownerType: 'product' | 'product_variation' | 'category';
   ownerId: number;
   sortOrder?: number;
+}
+
+export interface AddPictureInput {
+  data: Uint8Array;
+  /** Only its words are used, for the address. The kind of file comes from the bytes. */
+  name?: string;
+  /** What is in it, for people who can't see it. */
+  alt?: string;
+}
+
+export interface MediaListQuery {
+  page?: number;
+  perPage?: number;
+  /** Looks in the name and in the description. */
+  search?: string;
 }
 
 interface Deps {
@@ -42,11 +58,94 @@ export class MediaService {
     return media;
   }
 
+  /** Newest first. */
+  async list(query: MediaListQuery = {}): Promise<PaginatedResult<Media>> {
+    const { drizzle, schema } = this.deps.db;
+    const { media } = schema;
+    const page = Math.max(1, query.page ?? 1);
+    const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
+    const term = `%${query.search}%`;
+    const where = query.search ? or(like(media.name, term), like(media.alt, term)) : undefined;
+    const items = await drizzle
+      .select()
+      .from(media)
+      .where(where)
+      .orderBy(desc(media.id))
+      .limit(perPage)
+      .offset((page - 1) * perPage);
+    const counted = await drizzle.select({ count: sql<number>`count(*)` }).from(media).where(where);
+    const total = Number(counted[0]?.count ?? 0);
+    return { items, total, totalPages: Math.ceil(total / perPage), page, perPage };
+  }
+
+  /**
+   * Keep a picture for the shop. Refuses what isn't one, whatever its name
+   * says, since anyone can load it afterwards.
+   */
+  async addPicture({ data, name = '', alt }: AddPictureInput): Promise<Media> {
+    const picture = readPicture(data);
+    if (!picture) {
+      throw new SpcndError(
+        "That isn't a picture a shop can show. Use JPG, PNG, WebP, GIF or AVIF.",
+        'media_not_a_picture',
+      );
+    }
+    const { mimeType, extension, width, height } = picture;
+    const words = name
+      .replace(/\.\w{1,5}$/, '')
+      .trim()
+      .slice(0, 80);
+    return this.upload({
+      fileName: `${words || 'picture'}${extension}`,
+      data,
+      contentType: mimeType,
+      alt: alt?.trim() || undefined,
+      width,
+      height,
+    });
+  }
+
+  /**
+   * A stored picture by its key, for showing it on a page. Undefined for
+   * everything else in the same storage, such as files people pay for.
+   */
+  async findPicture(
+    key: string,
+  ): Promise<{ media: Media; open: () => Promise<ReadableStream<Uint8Array>> } | undefined> {
+    const { db, adapter } = this.deps;
+    const t = db.schema.media;
+    const stream = adapter?.stream?.bind(adapter);
+    if (!stream) return undefined;
+    const rows = await db.drizzle
+      .select()
+      .from(t)
+      .where(and(eq(t.sourceId, key), eq(t.source, 'local'), like(t.mimeType, 'image/%')));
+    const media = rows[0];
+    // Some databases compare without looking at capitals; a file name does.
+    if (!media || media.sourceId !== key) return undefined;
+    return { media, open: () => stream(key) };
+  }
+
+  async update(id: number, changes: { name?: string; alt?: string | null }): Promise<Media> {
+    const { drizzle, schema } = this.deps.db;
+    const media = await this.get(id);
+    const next = {
+      name: changes.name ?? media.name,
+      alt: changes.alt === undefined ? media.alt : changes.alt,
+    };
+    await drizzle.update(schema.media).set(next).where(eq(schema.media.id, id));
+    return { ...media, ...next };
+  }
+
   /** Store bytes via the adapter and create the media row. */
   async upload(input: UploadMediaInput, source: MediaSource = 'local'): Promise<Media> {
     const { db, adapter } = this.deps;
     if (!adapter) {
-      throw new SpcndError('No media adapter configured', 'media_adapter_missing', 500);
+      throw new SpcndError(
+        'This shop has no place to keep files. Give createSpcndApp a mediaAdapter.',
+        'media_adapter_missing',
+        501,
+      );
     }
     const dot = input.fileName.lastIndexOf('.');
     const base = dot > 0 ? input.fileName.slice(0, dot) : input.fileName;
@@ -93,10 +192,11 @@ export class MediaService {
   async delete(id: number): Promise<void> {
     const { db, adapter } = this.deps;
     const media = await this.get(id);
+    // The row first: a file nobody points at does less harm than a broken picture.
+    await db.drizzle.delete(db.schema.media).where(eq(db.schema.media.id, id));
     if (media.source !== 'external' && media.sourceId && adapter) {
       await adapter.delete(media.sourceId);
     }
-    await db.drizzle.delete(db.schema.media).where(eq(db.schema.media.id, id));
   }
 
   async attach(mediaId: number, link: AttachMediaInput): Promise<void> {

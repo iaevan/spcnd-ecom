@@ -8,7 +8,7 @@ import { Money, type ProductChoices } from '@spacendigital/types';
  * - `storefront(core)` — SSR helpers .astro frontmatter calls directly (no
  *   HTTP loopback for reads).
  * - `./components/*` — drop-in .astro components (ProductCard, Price,
- *   AddToCartButton, OptionPicker) compiled by the consuming Astro app.
+ *   AddToCartButton, OptionPicker, ProductPictures) compiled by the consuming Astro app.
  * - `./client` — what those components call in the browser.
  */
 
@@ -28,7 +28,8 @@ export function storefront(core: SpcndCore) {
   return {
     async listProducts(query: Parameters<SpcndCore['products']['list']>[0] = {}) {
       const shownIn = query.search ? 'search' : 'catalog';
-      return core.products.list({ status: 'publish', shownIn, ...query });
+      const result = await core.products.list({ status: 'publish', shownIn, ...query });
+      return { ...result, items: await core.products.summarize(result.items) };
     },
     async productBySlug(slug: string): Promise<Product | undefined> {
       const product = await core.products.getBySlug(slug);

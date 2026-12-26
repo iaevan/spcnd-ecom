@@ -1,6 +1,6 @@
 import AnalyticsPlugin from '@spacendigital/analytics';
 import { AUTH_SERVICE, createAuthPlugin } from '@spacendigital/auth';
-import { createSpcndCore } from '@spacendigital/core';
+import { type SpcndCoreConfig, createSpcndCore } from '@spacendigital/core';
 import { migrate, sqlite } from '@spacendigital/db';
 import type { SpcndPlugin } from '@spacendigital/plugin-system';
 import { createApi } from '../src/index.js';
@@ -11,10 +11,14 @@ export const SECRET = 'api-test-secret-0123456789';
  * App with auth wired; `app.request` sends an admin bearer token, `raw` sends
  * nothing (storefront / public calls).
  */
-export async function createApp(plugins: SpcndPlugin[] = []) {
+export async function createApp(
+  plugins: SpcndPlugin[] = [],
+  config: Partial<SpcndCoreConfig> = {},
+) {
   const db = await sqlite(':memory:').connect();
   await migrate(db);
   const core = await createSpcndCore({
+    ...config,
     db,
     plugins: [AnalyticsPlugin, createAuthPlugin({ passwordIterations: 1000 }), ...plugins],
   });

@@ -1,6 +1,7 @@
 ---
 import AddToCartButton from '@spacendigital/astro/components/AddToCartButton.astro';
 import OptionPicker from '@spacendigital/astro/components/OptionPicker.astro';
+import ProductPictures from '@spacendigital/astro/components/ProductPictures.astro';
 import Price from '@spacendigital/astro/components/Price.astro';
 import Base from '../../layouts/Base.astro';
 import { getApp } from '../../lib/app.js';
@@ -22,6 +23,7 @@ for (const id of relatedIds) {
 <Base title={`${details.seoTitle || product.name} — spcnd demo store`} description={description}>
   <nav style="font-size: 0.85rem; color: #71717a;"><a href="/shop">Shop</a> / {product.name}</nav>
   <h1 data-testid="product-name">{product.name}</h1>
+  <ProductPictures product={details} />
   <p>{product.shortDescription}</p>
   {choices ? (
     <OptionPicker productId={product.id} choices={choices} />
