@@ -35,5 +35,6 @@ export * from './cache/memory-cache.js';
 export * from './search/db-search.js';
 export * from './seo/jsonld.js';
 export * from './gdpr/exporters.js';
+export * from './gdpr/personal-data.js';
 export * from './jobs/scheduled.js';
 export * from './app.js';
