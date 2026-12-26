@@ -592,6 +592,9 @@ importers:
 
   tests/integration:
     devDependencies:
+      '@spacendigital/analytics':
+        specifier: workspace:*
+        version: link:../../packages/analytics
       '@spacendigital/compat-wc':
         specifier: workspace:*
         version: link:../../packages/compat-wc
