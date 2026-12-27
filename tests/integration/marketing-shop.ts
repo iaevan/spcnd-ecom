@@ -4,6 +4,7 @@ import { expect, vi } from 'vitest';
 import { type Database, freshDatabase } from './databases.js';
 
 const SHOP = 'https://shop.test';
+const MINUTE = 60 * 1000;
 
 /** An empty shop with the marketing package, and people who sign up and read their email. */
 export async function openMarketingShop(kind: Database) {
@@ -27,12 +28,16 @@ export async function openMarketingShop(kind: Database) {
   await app.core.settings.set('store_name', 'Tea & Co');
   await app.core.settings.set('store_url', `${SHOP}/`);
 
-  /** Until nothing waits in the queue. One job can leave another behind. */
+  /**
+   * Until nothing in the queue runs, is due or is tried again soon. One job can leave
+   * another behind.
+   */
   const quiet = () =>
     vi.waitFor(async () => {
       await app.core.container.resolve(QUEUE_ADAPTER).runPending?.();
       const jobs = await app.core.db.drizzle.select().from(app.core.db.schema.queueJobs);
-      expect(jobs).toEqual([]);
+      const soon = new Date(Date.now() + MINUTE).toISOString();
+      expect(jobs.filter((job) => job.reservedAt || job.availableAt < soon)).toEqual([]);
     }, 10_000);
 
   const request = (path: string, init?: RequestInit) =>
@@ -62,6 +67,38 @@ export async function openMarketingShop(kind: Database) {
   async function join(email: string, extra = {}, headers = {}) {
     await signUp(email, extra);
     return (await press(linkIn(), headers)).text();
+  }
+
+  /** Someone's browser, with a cookie of its own. */
+  function browser() {
+    let Cookie = '';
+    async function go(path: string, body?: unknown, method = body ? 'POST' : 'GET') {
+      const headers = { 'Content-Type': 'application/json', Cookie };
+      const response = await request(path, { method, headers, body: JSON.stringify(body) });
+      Cookie = response.headers.get('Set-Cookie')?.split(';')[0] ?? Cookie;
+      return response;
+    }
+    /** For what answers in JSON, under /api/store. */
+    async function ask(path: string, body?: unknown, method?: string) {
+      const response = await go(`/api/store${path}`, body, method);
+      return { status: response.status, body: await response.json() };
+    }
+    return {
+      go,
+      ask,
+      async signUp(email: string) {
+        await ask('/marketing/signups', { email });
+        await quiet();
+      },
+      put: (productId: number, extra = {}) => ask('/cart/items', { productId, ...extra }),
+      /** What's in the cart, like `2 Teapot`. */
+      async cart(): Promise<string[]> {
+        const { items } = (await ask('/cart')).body;
+        return items.map((item: { quantity: number; name: string }) =>
+          [item.quantity, item.name].join(' '),
+        );
+      },
+    };
   }
 
   let token: string | undefined;
@@ -112,6 +149,7 @@ export async function openMarketingShop(kind: Database) {
     linkIn,
     press,
     join,
+    browser,
     staff,
     people,
     person,

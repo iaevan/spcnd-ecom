@@ -1,3 +1,4 @@
+import type { CartLine } from '@spacendigital/core';
 import { describeTables } from '@spacendigital/db';
 import type { SpcndPlugin } from '@spacendigital/plugin-system';
 
@@ -57,6 +58,12 @@ export interface Offer {
   prefix: string;
 }
 
+/** What was in a cart, so that a link can put it back. */
+export interface CartContent {
+  items: (CartLine & { name: string })[];
+  coupons: string[];
+}
+
 export const tables = describeTables((t) => ({
   /** One line for each address. */
   contacts: t.table(
@@ -93,6 +100,8 @@ export const tables = describeTables((t) => ({
       displayId: t.ref('display_id'),
       /** The SHA-256 of what the link in the email holds. Only for `asked`. */
       tokenHash: t.text('token_hash', 64),
+      /** The cart in the browser where they typed the address. Only for `asked`. */
+      cartKey: t.text('cart_key', 64),
       createdAt: t.ts('created_at').notNull(),
     },
     (c) => [
@@ -147,13 +156,38 @@ export const tables = describeTables((t) => ({
     {
       id: t.id(),
       contactId: t.ref('contact_id').notNull(),
-      /** Which one, like `welcome`. */
+      /** Which one, like `welcome`, or `cart-7` for the one about cart 7. */
       email: t.text('email', 50).notNull(),
       status: t.text('status', 20).notNull().$type<SendStatus>(),
       createdAt: t.ts('created_at').notNull(),
+      /** When it left. */
       sentAt: t.ts('sent_at'),
     },
     (c) => [t.uniqueIndex('marketing_sends_uq').on(c.contactId, c.email)],
+  ),
+  /**
+   * Carts of people on the list. Each time they leave one is a line of its own, so that an
+   * older email still brings back what it shows.
+   */
+  carts: t.table(
+    'marketing_carts',
+    {
+      id: t.id(),
+      contactId: t.ref('contact_id').notNull(),
+      /** What the shop calls the cart: a guest's own key, or the customer's number. */
+      cartKey: t.text('cart_key', 64).notNull(),
+      /** Goes in the link that brings it back. */
+      token: t.text('token', 64).notNull(),
+      touchedAt: t.ts('touched_at').notNull(),
+      /** As it was when the reminder was written. Null before that. */
+      content: t.json('content').$type<CartContent>(),
+    },
+    (c) => [
+      t.uniqueIndex('marketing_carts_token_uq').on(c.token),
+      t.index('marketing_carts_key_idx').on(c.cartKey),
+      t.index('marketing_carts_contact_idx').on(c.contactId),
+      t.index('marketing_carts_touched_idx').on(c.touchedAt),
+    ],
   ),
 }));
 
@@ -255,6 +289,27 @@ ALTER TABLE marketing_displays ADD rules text;`,
 --> statement-breakpoint
 CREATE UNIQUE INDEX marketing_sends_uq ON marketing_sends (contact_id, email);`,
     },
+    {
+      name: '0006_carts',
+      sql: `CREATE TABLE marketing_carts (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  contact_id integer NOT NULL REFERENCES marketing_contacts (id) ON DELETE CASCADE,
+  cart_key text NOT NULL,
+  token text NOT NULL,
+  touched_at text NOT NULL,
+  content text
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_carts_token_uq ON marketing_carts (token);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_key_idx ON marketing_carts (cart_key);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_contact_idx ON marketing_carts (contact_id);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_touched_idx ON marketing_carts (touched_at);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD cart_key text;`,
+    },
   ],
   postgres: [
     {
@@ -350,6 +405,27 @@ ALTER TABLE marketing_displays ADD rules jsonb;`,
 --> statement-breakpoint
 CREATE UNIQUE INDEX marketing_sends_uq ON marketing_sends (contact_id, email);`,
     },
+    {
+      name: '0006_carts',
+      sql: `CREATE TABLE marketing_carts (
+  id bigserial PRIMARY KEY,
+  contact_id bigint NOT NULL REFERENCES marketing_contacts (id) ON DELETE CASCADE,
+  cart_key text NOT NULL,
+  token text NOT NULL,
+  touched_at timestamp with time zone NOT NULL,
+  content jsonb
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_carts_token_uq ON marketing_carts (token);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_key_idx ON marketing_carts (cart_key);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_contact_idx ON marketing_carts (contact_id);
+--> statement-breakpoint
+CREATE INDEX marketing_carts_touched_idx ON marketing_carts (touched_at);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD cart_key text;`,
+    },
   ],
   mysql: [
     {
@@ -438,6 +514,24 @@ ALTER TABLE marketing_displays ADD rules json;`,
   UNIQUE INDEX marketing_sends_uq (contact_id, email),
   FOREIGN KEY (contact_id) REFERENCES marketing_contacts (id) ON DELETE CASCADE
 );`,
+    },
+    {
+      name: '0006_carts',
+      sql: `CREATE TABLE marketing_carts (
+  id bigint AUTO_INCREMENT PRIMARY KEY,
+  contact_id bigint NOT NULL,
+  cart_key varchar(64) ${EXACT} NOT NULL,
+  token varchar(64) ${EXACT} NOT NULL,
+  touched_at datetime(3) NOT NULL,
+  content json,
+  UNIQUE INDEX marketing_carts_token_uq (token),
+  INDEX marketing_carts_key_idx (cart_key),
+  INDEX marketing_carts_contact_idx (contact_id),
+  INDEX marketing_carts_touched_idx (touched_at),
+  FOREIGN KEY (contact_id) REFERENCES marketing_contacts (id) ON DELETE CASCADE
+);
+--> statement-breakpoint
+ALTER TABLE marketing_consents ADD cart_key varchar(64) ${EXACT};`,
     },
   ],
 };

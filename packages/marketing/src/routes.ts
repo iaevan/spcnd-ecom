@@ -17,17 +17,18 @@ import {
 } from '@spacendigital/core';
 import type { Context } from 'hono';
 import { barHtml } from './bars.js';
+import type { Carts } from './carts.js';
 import { tickHtml } from './checkout.js';
 import type { Code, Codes } from './codes.js';
 import type { Displays } from './displays.js';
 import { postalAddress } from './emails.js';
 import { formHtml, wordsOf } from './forms.js';
-import { type PageContent, page } from './html.js';
+import { type PageContent, page, shopUrl } from './html.js';
 import { CSS } from './look.js';
 import type { MailingList, SignUp } from './mailing-list.js';
 import { popUpHtml } from './pop-ups.js';
 import { over, script } from './script.generated.js';
-import type { MarketingSettingsStore } from './settings.js';
+import { type MarketingSettingsStore, agreement } from './settings.js';
 
 export const SIGN_UPS = 'marketing.sign-up';
 
@@ -39,6 +40,7 @@ interface Deps {
   list: MailingList;
   displays: Displays;
   codes: Codes;
+  carts: Carts;
   marketing: MarketingSettingsStore;
   settings: SettingsService;
   queue: QueueAdapter;
@@ -49,7 +51,7 @@ export function marketingRoutes(deps: Deps): PluginRoutes {
 }
 
 /** /api/store/marketing: for the shop's pages, and for the links in emails. */
-function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps) {
+function storeRoutes({ list, displays, codes, carts, marketing, settings, queue }: Deps) {
   const app = createRouter();
   const visitors = new LoginThrottle(TRIES, WINDOW);
 
@@ -136,7 +138,7 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     if (!isEmail(email) || email.length > 254) return answer(words.wrongAddress, 400);
 
     // People don't see this field, so whoever fills it in is a machine.
-    const { confirm } = await marketing.get();
+    const { confirm, cartReminders } = await marketing.get();
     let code: Code | null = null;
     if (!input.website) {
       const display = await displays.seen(Number(input.display) || 0);
@@ -147,10 +149,11 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
       const signUp: SignUp = {
         email,
         form: display?.name ?? (/^[\w-]{1,50}$/.test(form) ? form : ''),
-        words: display ? wordsOf(display, words, shop).promise : words.promise,
+        words: display ? wordsOf(display, words, shop).promise : agreement(words.promise, words),
         token: randomToken(),
         displayId: display?.id ?? null,
         codeId: code?.id,
+        cartKey: cartReminders ? (await shopperOf(c)).cartId : undefined,
       };
       await queue.enqueue(SIGN_UPS, { ...signUp });
       sendSoon(c);
@@ -171,6 +174,17 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     sendSoon(c);
     const code = joined.code && (await handOver(c, joined.code));
     return showPage(c, 200, { text: confirmed, code });
+  });
+
+  // Not behind a button: whoever opens it only puts something in their own cart.
+  app.get('/cart', async (c) => {
+    const { cartId } = await shopperOf(c);
+    if (!(await carts.bringBack(c.req.query('t') ?? '', cartId))) {
+      return showPage(c, 410, { text: (await marketing.words()).cartGone });
+    }
+    c.header('Referrer-Policy', 'no-referrer');
+    c.header('Cache-Control', 'no-store');
+    return c.redirect(`${await shopUrl(settings)}/cart`, 303);
   });
 
   app.get('/leave', async (c) => {

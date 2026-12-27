@@ -9,6 +9,8 @@ export const DEFAULT_WORDS = {
   language: 'en',
   /** Stands beside the address in the form, and is kept as what they agreed to. */
   promise: 'Offers and news from {shop}, about twice a month. You can leave at any time.',
+  /** Comes after that, and after `checkoutTick`, for as long as there are reminders. */
+  promiseCart: 'This includes a reminder when something is left in the cart.',
   formTitle: 'Get our news first',
   formText: '',
   emailLabel: 'Email address',
@@ -45,6 +47,11 @@ export const DEFAULT_WORDS = {
   why: 'You get this because you signed up for emails from {shop}.',
   leaveLink: 'Stop getting these emails',
 
+  cartSubject: 'You left something in your cart',
+  cartText: 'The button below puts it back, on any device.',
+  cartButton: 'Back to my cart',
+  cartGone: "We couldn't bring this cart back. What was in it may be sold out.",
+
   /** Beside the box to tick at checkout, and kept as what they agreed to. */
   checkoutTick:
     'Email me offers and news from {shop}, about twice a month. I can leave at any time.',
@@ -63,6 +70,10 @@ export interface MarketingSettings {
   confirm: boolean;
   /** Whether new subscribers get an email with their code. */
   welcome: boolean;
+  /** How many emails someone on the list gets about a cart they left: 0, 1 or 2, a day apart. */
+  cartReminders: number;
+  /** After how many hours the first one goes out. */
+  cartHours: number;
   /** For how long something stays away that a visitor closed. 0 is until they close the tab. */
   rememberDays: number;
   /** Pages that never get a pop-up. */
@@ -74,13 +85,19 @@ const QUIET = ['/cart', '/checkout', '/account', '/my-account', '/login', '/regi
   (page) => [page, `${page}/*`],
 );
 
+/** What stands beside an address or a box to tick, and is kept as what they agreed to. */
+export const agreement = (promise: string, { promiseCart }: Words) =>
+  [promise, promiseCart].filter(Boolean).join(' ');
+
 const KEY = 'marketing';
 const MAX_LENGTH = 1000;
+/** A cart lives for two days, and the second reminder has to fit in. */
+const MAX_CART_HOURS = 20;
 
 const wrong = (message: string) => new SpcndError(message, 'invalid_marketing_settings', 400);
 
-const isDays = (value: unknown): value is number =>
-  Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 365;
+const isWhole = (value: unknown, least: number, most: number): value is number =>
+  Number.isInteger(value) && Number(value) >= least && Number(value) <= most;
 
 /** Whether it's a list of addresses in the shop. */
 export function isPages(value: unknown): value is string[] {
@@ -105,16 +122,27 @@ export class MarketingSettingsStore {
     const {
       confirm = true,
       welcome = true,
+      cartReminders = 1,
+      cartHours = 4,
       rememberDays = 30,
       quietPages = QUIET,
       words,
     } = await this.changes();
-    return { confirm, welcome, rememberDays, quietPages, words: { ...DEFAULT_WORDS, ...words } };
+    return {
+      confirm,
+      welcome,
+      cartReminders,
+      cartHours,
+      rememberDays,
+      quietPages,
+      words: { ...DEFAULT_WORDS, ...words },
+    };
   }
 
   /** The words as they are shown, with the name of the shop in them. */
   async words(): Promise<Words> {
-    const { words } = await this.get();
+    const { words, cartReminders } = await this.get();
+    if (!cartReminders) words.promiseCart = '';
     const shop = await this.settings.getString('store_name');
     return Object.fromEntries(
       Object.entries(words).map(([key, text]) => [key, text.replaceAll('{shop}', () => shop)]),
@@ -125,18 +153,27 @@ export class MarketingSettingsStore {
   async save(input: {
     confirm?: unknown;
     welcome?: unknown;
+    cartReminders?: unknown;
+    cartHours?: unknown;
     rememberDays?: unknown;
     quietPages?: unknown;
     words?: unknown;
   }): Promise<MarketingSettings> {
-    const { confirm, welcome, rememberDays, quietPages, words = {} } = input;
+    const { confirm, welcome, cartReminders, cartHours } = input;
+    const { rememberDays, quietPages, words = {} } = input;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       throw wrong('confirm is true or false.');
     }
     if (welcome !== undefined && typeof welcome !== 'boolean') {
       throw wrong('welcome is true or false.');
     }
-    if (rememberDays !== undefined && !isDays(rememberDays)) {
+    if (cartReminders !== undefined && !isWhole(cartReminders, 0, 2)) {
+      throw wrong('cartReminders is 0, 1 or 2.');
+    }
+    if (cartHours !== undefined && !isWhole(cartHours, 1, MAX_CART_HOURS)) {
+      throw wrong(`cartHours is a whole number from 1 to ${MAX_CART_HOURS}.`);
+    }
+    if (rememberDays !== undefined && !isWhole(rememberDays, 0, 365)) {
       throw wrong('rememberDays is a whole number from 0 to 365.');
     }
     if (quietPages !== undefined && !isPages(quietPages)) {
@@ -163,6 +200,8 @@ export class MarketingSettingsStore {
     await this.settings.set(KEY, {
       confirm: confirm ?? saved.confirm,
       welcome: welcome ?? saved.welcome,
+      cartReminders: cartReminders ?? saved.cartReminders,
+      cartHours: cartHours ?? saved.cartHours,
       rememberDays: rememberDays ?? saved.rememberDays,
       quietPages: quietPages ?? saved.quietPages,
       words: all,

@@ -220,22 +220,21 @@ export class MemorySessionStore implements SessionStore {
  * Guest → logged-in migration (WC: the guest session's data is carried onto
  * the customer's session at login, then the guest row is removed). A
  * non-empty guest cart replaces the customer's saved cart; otherwise the
- * customer's saved session is kept.
+ * customer's saved session is kept. Returns whether a cart went along.
  */
 export async function migrateSession(
   store: SessionStore,
   fromKey: string,
   toKey: string,
   expirySeconds = SESSION_TTL_SECONDS,
-): Promise<void> {
-  if (fromKey === toKey) return;
+): Promise<boolean> {
+  if (fromKey === toKey) return false;
   const guest = await store.get(fromKey);
-  if (guest) {
-    const items = (guest as { items?: unknown[] }).items;
-    const existing = await store.get(toKey);
-    if (!existing || (Array.isArray(items) && items.length > 0)) {
-      await store.set(toKey, guest, expirySeconds);
-    }
+  const items = (guest as { items?: unknown[] } | undefined)?.items;
+  const hasCart = Array.isArray(items) && items.length > 0;
+  if (guest && (hasCart || !(await store.get(toKey)))) {
+    await store.set(toKey, guest, expirySeconds);
   }
   await store.destroy(fromKey);
+  return hasCart;
 }

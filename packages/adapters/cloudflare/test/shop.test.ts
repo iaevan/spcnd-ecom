@@ -5,7 +5,7 @@ import {
   waitOnExecutionContext,
 } from 'cloudflare:test';
 import { hmacSha256Hex } from 'spcnd-ecom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addProduct, failAtWrite, inside, newShop, send, shopper, stateOf } from './helpers.js';
 import worker, { WEBHOOK_SECRET, internet } from './worker.js';
 
@@ -209,6 +209,39 @@ describe('the shop', () => {
     };
     await expect.poll(woken, { timeout: 5000, interval: 500 }).toHaveLength(1);
     expect(await runDurableObjectAlarm(shop)).toBe(false);
+  });
+
+  it('wakes up four hours later to remind a subscriber of their cart', async () => {
+    internet.mails.length = 0;
+    const shop = newShop();
+    await inside(shop, async ({ core }) => {
+      await core.settings.set('store_address', '12 Kettle Street');
+      await core.settings.set('store_city', 'Portland');
+      await core.settings.set('marketing', { confirm: false, welcome: false });
+    });
+    const mug = await addProduct(shop, 5);
+    const email = 'ada@example.com';
+    const { cookie } = await send(shop, '/api/store/marketing/signups', { email });
+    const people = () =>
+      inside(shop, ({ core }) => core.db.queryRaw('SELECT email FROM marketing_contacts'));
+    await expect.poll(people).toEqual([{ email }]);
+    await send(shop, '/api/store/cart/items', { productId: mug, quantity: 2 }, { cookie });
+    const HOUR = 60 * 60 * 1000;
+    const hoursLeft = async () => {
+      const alarm = await inside(shop, (_, { storage }) => storage.getAlarm());
+      return ((alarm ?? 0) - Date.now()) / HOUR;
+    };
+    await expect.poll(hoursLeft).toBeCloseTo(4);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 4 * HOUR });
+    try {
+      await evictDurableObject(shop);
+      await runDurableObjectAlarm(shop);
+      expect(internet.mails.map((mail) => mail.text)).toEqual([
+        expect.stringContaining('2 × Mug, $20.00'),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('runs its scheduled jobs', async () => {

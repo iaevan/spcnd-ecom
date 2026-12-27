@@ -51,6 +51,34 @@ export async function welcomeEmail(
   };
 }
 
+/** The one for whoever left something in their cart. */
+export async function cartEmail(
+  settings: SettingsService,
+  words: Words,
+  {
+    to,
+    leaveToken,
+    address,
+    cartToken,
+    items,
+  }: { to: string; leaveToken: string; address: string; cartToken: string; items: Item[] },
+): Promise<EmailMessage> {
+  const url = await shopUrl(settings);
+  const leave = `${url}${PATH}/leave?t=${leaveToken}`;
+  return {
+    ...(await compose(settings, words, {
+      subject: words.cartSubject,
+      items,
+      text: words.cartText,
+      button: { label: words.cartButton, link: `${url}${PATH}/cart?t=${cartToken}` },
+      small: [words.why, address],
+      leave: { label: words.leaveLink, link: leave },
+    })),
+    to,
+    headers: leaveHeaders(leave),
+  };
+}
+
 /**
  * The shop with its address in one line, from its settings. American law wants it in every
  * advertising email. Null when the owner hasn't filled it in.
@@ -79,8 +107,15 @@ interface Link {
   link: string;
 }
 
+/** Something in a cart, like `2 × Teapot` and what they come to. */
+export interface Item {
+  name: string;
+  price: string;
+}
+
 interface Content {
   subject: string;
+  items?: Item[];
   text: string;
   code?: { code: string; text: string } | null;
   button: Link;
@@ -92,13 +127,26 @@ interface Content {
 async function compose(
   settings: SettingsService,
   words: Words,
-  { subject, text, code, button, small, leave }: Content,
+  { subject, items = [], text, code, button, small, leave }: Content,
 ): Promise<Omit<EmailMessage, 'to'>> {
   const { main, around, behind, text: color } = await themeOf(settings);
   const discount = code
     ? `<p style="margin:0 0 24px">${escapeHtml(words.yourCode)}<br>
 <strong style="display:inline-block;margin:8px 0;padding:8px 12px;border:2px dashed ${color};letter-spacing:.03em">${escapeHtml(code.code)}</strong><br>
 ${escapeHtml(code.text)}</p>
+`
+    : '';
+  const rows = items.map(
+    ({
+      name,
+      price,
+    }) => `<tr valign="top"><td style="padding:8px 16px 8px 0">${escapeHtml(name)}</td>
+<td align="right" style="padding:8px 0;white-space:nowrap">${escapeHtml(price)}</td></tr>
+`,
+  );
+  const list = items.length
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;font:inherit;color:inherit">
+${rows.join('')}</table>
 `
     : '';
   const print = small.map(escapeHtml);
@@ -113,7 +161,7 @@ ${escapeHtml(code.text)}</p>
 <body style="margin:0;padding:24px 12px;background:${around}">
 <div dir="auto" style="max-width:560px;margin:0 auto;padding:32px;box-sizing:border-box;background:${behind};color:${color};font:16px/1.6 Helvetica,Arial,sans-serif">
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3">${escapeHtml(subject)}</h1>
-<p style="margin:0 0 24px">${escapeHtml(text)}</p>
+${list}<p style="margin:0 0 24px">${escapeHtml(text)}</p>
 ${discount}<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${main};border-radius:8px">
 <a href="${escapeHtml(button.link)}" style="display:inline-block;padding:12px 24px;color:${textOn(main)};font-weight:bold;text-decoration:none">${escapeHtml(button.label)}</a>
 </td></tr></table>
@@ -123,6 +171,7 @@ ${discount}<table role="presentation" cellpadding="0" cellspacing="0"><tr><td st
 </html>
 `;
   const plain = [
+    items.map(({ name, price }) => `${name}, ${price}`).join('\n'),
     text,
     code && `${words.yourCode} ${code.code}\n${code.text}`,
     `${button.label}:\n${button.link}`,

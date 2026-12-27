@@ -8,6 +8,7 @@ import {
 } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { type SQL, and, asc, desc, eq, gt, notInArray, sql } from 'drizzle-orm';
+import type { Carts } from './carts.js';
 import type { Code, Codes } from './codes.js';
 import { type Contact, type Contacts, lock } from './contacts.js';
 import { confirmEmail } from './emails.js';
@@ -37,6 +38,8 @@ export interface SignUp {
   displayId: number | null;
   /** The code they already have, when nobody has to confirm. */
   codeId?: number;
+  /** The cart in their browser. */
+  cartKey?: string;
   /** Nobody waits for an answer, so someone on the list already gets no email. */
   atCheckout?: boolean;
 }
@@ -60,8 +63,13 @@ export interface LogEntry {
 export interface PersonRecord extends Person {
   log: LogEntry[];
   codes: { code: string; at: string }[];
-  /** The advertising they got, like `welcome`. */
+  /** The advertising they got, like `welcome`, or `cart-7` about cart 7. */
   emails: { email: string; status: SendStatus; at: string }[];
+  /** The carts they left, and what was in them when a reminder was written. */
+  carts: {
+    at: string;
+    items: { name: string; quantity: number; variation: Record<string, string> }[];
+  }[];
 }
 
 /** Who gets advertising, and what they agreed to. */
@@ -73,6 +81,7 @@ export class MailingList {
       marketing: MarketingSettingsStore;
       codes: Codes;
       sends: Sends;
+      carts: Carts;
       transport: () => EmailTransport;
     },
   ) {}
@@ -85,6 +94,7 @@ export class MailingList {
     token,
     displayId,
     codeId,
+    cartKey,
     atCheckout,
   }: SignUp): Promise<void> {
     const { confirm } = await this.deps.marketing.get();
@@ -99,6 +109,7 @@ export class MailingList {
           await this.deps.sends.welcome(contact.id);
         }
         if (codeId) await this.deps.codes.assign(codeId, contact.id);
+        if (cartKey) await this.deps.carts.belongsTo(contact.id, cartKey);
         return null;
       }
       if (atCheckout && contact.status === 'subscribed') return null;
@@ -113,7 +124,8 @@ export class MailingList {
       const last = asked[0]?.createdAt ?? '';
       const third = asked[EMAILS_A_DAY - 1]?.createdAt ?? '';
       if (last > ago(TIME_BETWEEN_EMAILS) || third > ago(DAY)) return null;
-      await write(tx, contact.id, { action: 'asked', form, words, displayId, tokenHash });
+      const entry: Entry = { action: 'asked', form, words, displayId, tokenHash, cartKey };
+      await write(tx, contact.id, entry);
       return contact;
     });
     if (!person) return;
@@ -143,8 +155,11 @@ export class MailingList {
         );
       const contact = asked && (await lock(tx, eq(contacts.id, asked.contactId)));
       if (!contact) return null;
-      const { form, words, displayId } = asked;
-      const joined = async () => ({ code: await this.deps.codes.codeOf(contact.id, displayId) });
+      const { form, words, displayId, cartKey } = asked;
+      const joined = async () => {
+        if (cartKey) await this.deps.carts.belongsTo(contact.id, cartKey);
+        return { code: await this.deps.codes.codeOf(contact.id, displayId) };
+      };
       if (contact.status === 'subscribed') return joined();
       const left = await tx.drizzle
         .select({ id: consents.id })
@@ -241,7 +256,7 @@ export class MailingList {
 
   private async records(where: SQL): Promise<PersonRecord[]> {
     const { drizzle } = this.deps.db;
-    const { contacts, consents, codes, sends } = tables(this.deps.db);
+    const { contacts, consents, codes, sends, carts } = tables(this.deps.db);
     const [contact] = await drizzle.select().from(contacts).where(where);
     if (!contact) return [];
     const log = await drizzle
@@ -267,7 +282,18 @@ export class MailingList {
     const emails = sent.map(({ email, status, createdAt, sentAt }) => {
       return { email, status, at: sentAt ?? createdAt };
     });
-    return [{ ...toPerson(contact), log, codes: given, emails }];
+    const left = await drizzle
+      .select()
+      .from(carts)
+      .where(eq(carts.contactId, contact.id))
+      .orderBy(asc(carts.id));
+    const theirCarts = left.map(({ touchedAt, content }) => ({
+      at: touchedAt,
+      items: (content?.items ?? []).map(({ name, quantity, variation }) => {
+        return { name, quantity, variation };
+      }),
+    }));
+    return [{ ...toPerson(contact), log, codes: given, emails, carts: theirCarts }];
   }
 }
 
@@ -277,6 +303,7 @@ type Entry = {
   words: string;
   displayId?: number | null;
   tokenHash?: string;
+  cartKey?: string;
 };
 
 const toPerson = ({ id, email, status, createdAt, changedAt }: Contact): Person => ({
