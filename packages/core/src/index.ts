@@ -17,7 +17,8 @@ export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
 export type * from './catalog/product-input.js';
-export type { ManyChanged, ProductsChange } from './catalog/change-many.js';
+export type { ProductsChange } from './catalog/change-many.js';
+export type { ManyChanged } from './many.js';
 export {
   PRODUCT_ORDERS,
   type ProductCounts,
@@ -46,6 +47,12 @@ export * from './cart/totals.js';
 export * from './cart/cart-service.js';
 export * from './checkout/checkout-service.js';
 export * from './orders/order-service.js';
+export {
+  ORDER_ORDERS,
+  type OrderCounts,
+  type OrderListQuery,
+  type OrderSummary,
+} from './orders/order-list.js';
 export type { GatewayRefund } from './orders/gateway-refunds.js';
 export { STOCK_HOLD_KEY_PREFIX } from './orders/stock-holds.js';
 export * from './sessions/session-service.js';

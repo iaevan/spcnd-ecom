@@ -66,6 +66,7 @@ import {
   prePaymentComplete,
   resumeOrder,
 } from '../events.js';
+import { type ManyChanged, changeEach } from '../many.js';
 import type { AnalyticsSync, TaxLocation, TaxService } from '../services/interfaces.js';
 import type { SettingsService } from '../settings/service.js';
 import { generateOrderKey, nowIso, randomString } from '../utils.js';
@@ -75,6 +76,14 @@ import {
   findOpenGatewayRefund,
   lockOrder,
 } from './gateway-refunds.js';
+import {
+  type OrderCounts,
+  type OrderListQuery,
+  type OrderSummary,
+  countOrders,
+  listOrders,
+  summarizeOrders,
+} from './order-list.js';
 import { findShortage, holdStock, lockItems, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
@@ -93,15 +102,6 @@ export interface CreateOrderInput {
   pricesIncludeTax?: boolean;
   cartHash?: string;
   parentId?: number | null;
-}
-
-export interface OrderListQuery {
-  page?: number;
-  perPage?: number;
-  status?: OrderStatus | OrderStatus[];
-  customerId?: number;
-  orderBy?: 'date' | 'id' | 'total';
-  order?: 'asc' | 'desc';
 }
 
 export interface CreateRefundInput {
@@ -180,32 +180,17 @@ export class OrderService {
   }
 
   async list(query: OrderListQuery = {}): Promise<PaginatedResult<Order>> {
-    const { db } = this.deps;
-    const s = db.schema;
-    const page = Math.max(1, query.page ?? 1);
-    const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
-    const conds = [];
-    if (query.status) {
-      conds.push(
-        Array.isArray(query.status)
-          ? inArray(s.orders.status, query.status)
-          : eq(s.orders.status, query.status),
-      );
-    }
-    if (query.customerId !== undefined) conds.push(eq(s.orders.customerId, query.customerId));
-    const where = conds.length > 0 ? and(...conds) : undefined;
-    const orderColumn = { date: s.orders.dateCreated, id: s.orders.id, total: s.orders.total }[
-      query.orderBy ?? 'date'
-    ];
-    const orderBy = (query.order === 'asc' ? asc : desc)(orderColumn);
-    const base = db.drizzle.select().from(s.orders);
-    const rows = await (where ? base.where(where) : base)
-      .orderBy(orderBy, desc(s.orders.id))
-      .limit(perPage)
-      .offset((page - 1) * perPage);
-    const countBase = db.drizzle.select({ count: sql<number>`count(*)` }).from(s.orders);
-    const total = Number((await (where ? countBase.where(where) : countBase))[0]?.count ?? 0);
-    return { items: rows, total, totalPages: Math.ceil(total / perPage), page, perPage };
+    return listOrders(this.deps.db, query);
+  }
+
+  /** Adds how many items each one has to orders from a list. */
+  async summarize(orders: Order[]): Promise<OrderSummary[]> {
+    return summarizeOrders(this.deps.db, orders);
+  }
+
+  /** How many orders there are of each status. */
+  async counts(): Promise<OrderCounts> {
+    return countOrders(this.deps.db);
   }
 
   async getItems(orderId: number, types?: OrderItem['type'][]): Promise<OrderItem[]> {
@@ -666,6 +651,11 @@ export class OrderService {
     if (manual) await bus.emit(orderEditStatus, { orderId: id, status: to });
     await bus.emit(orderUpdated, updated);
     return this.get(id);
+  }
+
+  /** The same status for many orders. Whoever is emailed about one is emailed about each. */
+  async setStatuses(ids: number[], to: OrderStatus, note?: string): Promise<ManyChanged> {
+    return changeEach(ids, (id) => this.setStatus(id, to, note, true));
   }
 
   /**

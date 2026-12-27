@@ -51,9 +51,10 @@ import {
   variationStockSet,
   variationStockStatusSet,
 } from '../events.js';
+import type { ManyChanged } from '../many.js';
 import type { SettingsService } from '../settings/service.js';
 import { nowIso, slugify } from '../utils.js';
-import { type ManyChanged, type ProductsChange, changeMany } from './change-many.js';
+import { type ProductsChange, changeMany } from './change-many.js';
 import { checkExist } from './links.js';
 import {
   type ProductDetails,

@@ -36,6 +36,7 @@ import {
   price,
   readFields,
   readOnly,
+  someIds,
   text,
   valuesByName,
 } from './fields.js';
@@ -192,14 +193,8 @@ const priceChange: Reader = (value, field) => {
   }
 };
 
-const ids: Reader = (value, field) => {
-  const found = list(id, 100)(value, field) as number[];
-  if (found.length > 0) return found;
-  throw new InvalidFieldError(field, `"${field}" has to name at least one product.`);
-};
-
 const MANY: Rules = {
-  ids,
+  ids: someIds,
   regularPrice: priceChange,
   salePrice: optional(priceChange),
   dateOnSaleFrom: optional(date),

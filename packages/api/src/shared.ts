@@ -1,4 +1,4 @@
-import type { SpcndCore } from '@spacendigital/core';
+import type { ManyChanged, SpcndCore } from '@spacendigital/core';
 import { InvalidFieldError, SpcndError } from '@spacendigital/core';
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
@@ -49,6 +49,14 @@ export function errorAnswer(err: unknown, core?: SpcndCore) {
   const { message, stack } = err as Error;
   core?.log.error('unhandled api error', { message, stack });
   return { status: 500, body: { code: 'internal_error', message: 'Internal server error' } };
+}
+
+/** The ones that were changed, and for each of the others why it wasn't. */
+export function manyAnswer({ changed, failed }: ManyChanged, core: SpcndCore) {
+  return {
+    changed,
+    failed: failed.map(({ id, error }) => ({ id, ...errorAnswer(error, core).body })),
+  };
 }
 
 export function errorHandler(core?: SpcndCore) {

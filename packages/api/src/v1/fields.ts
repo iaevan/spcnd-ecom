@@ -115,7 +115,14 @@ export const list =
     return value.map((entry) => read(entry, field));
   };
 
-/** An entry in a list. Fields that aren't listed are left out. */
+/** The ones to do something to: from 1 to 100 of them. */
+export const someIds: Reader = (value, field) => {
+  const ids = list(id, 100)(value ?? [], field) as number[];
+  if (ids.length === 0) throw refuse(field, 'has to name at least one.');
+  return ids;
+};
+
+/** An entry in a list, or a query. Fields that aren't listed are left out. */
 export const entry =
   (rules: Rules): Reader =>
   (value, field) => {

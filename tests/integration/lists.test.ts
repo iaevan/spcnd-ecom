@@ -2,12 +2,12 @@ import { createSpcndApp } from 'spcnd-ecom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { databases, freshDatabase } from './databases.js';
 
-/** Finding, counting, copying and changing many products, where each database counts its own way. */
+/** Finding, counting and changing many products and orders, where each database has its own way. */
 
 type App = Awaited<ReturnType<typeof createSpcndApp>>;
 
 for (const db of databases) {
-  describe.skipIf(!db.url)(`the product list on ${db.name}`, () => {
+  describe.skipIf(!db.url)(`the lists on ${db.name}`, () => {
     let app: App;
     let database: Awaited<ReturnType<typeof freshDatabase>>;
     beforeEach(async () => {
@@ -23,7 +23,7 @@ for (const db of databases) {
       await database.drop();
     });
 
-    it('finds, sorts, counts, copies and changes prices alike', async () => {
+    it('finds, sorts, counts, copies and changes products alike', async () => {
       const { products } = app.core;
       const names = async (query: Parameters<typeof products.list>[0]) =>
         (await products.list({ status: 'any', ...query })).items.map((product) => product.name);
@@ -94,6 +94,43 @@ for (const db of databases) {
         { stockQuantity: 0, stockStatus: 'outofstock', sku: null },
         { stockQuantity: 0, stockStatus: 'outofstock', sku: null },
       ]);
+    });
+
+    it('finds, counts and changes orders and customers alike', async () => {
+      const { products, orders, customers } = app.core;
+      const mug = await products.create({ name: 'Blue mug', regularPrice: '9.0000' });
+      const order = async (firstName: string, lastName: string, quantity: number) => {
+        const { id } = await orders.create({ billing: { firstName, lastName } });
+        await orders.addProduct(id, mug.id, quantity);
+        await orders.calculateTotals(id);
+        await orders.setStatus(id, 'processing');
+        return id;
+      };
+      const ada = await order('Ada', 'Lovelace', 3);
+      const riya = await order('Riya', 'Sen', 12);
+      const found = async (query: Parameters<typeof orders.list>[0]) =>
+        (await orders.list({ orderBy: 'total', order: 'asc', ...query })).items.map((o) => o.id);
+      expect(await found({ search: 'LOVELACE ada' })).toEqual([ada]);
+      expect(await found({ search: `#${riya}` })).toEqual([riya]);
+      expect(await found({ search: 'MUG', productId: mug.id })).toEqual([ada, riya]);
+      expect(await found({ after: new Date(Date.now() + 60_000).toISOString() })).toEqual([]);
+      const { items } = await orders.list({ search: 'riya' });
+      expect(await orders.summarize(items)).toMatchObject([{ id: riya, itemCount: 12 }]);
+
+      const { changed, failed } = await orders.setStatuses([ada, 999], 'completed');
+      expect([changed, failed.length]).toEqual([[ada], 1]);
+      await orders.trash(riya);
+      expect(await found({})).toEqual([ada]);
+      expect(await orders.counts()).toMatchObject({
+        all: 1,
+        completed: 1,
+        processing: 0,
+        trash: 1,
+      });
+
+      await customers.create({ email: 'ada@example.com', firstName: 'Ada', lastName: 'Lovelace' });
+      expect((await customers.list({ search: 'ada LOVE' })).total).toBe(1);
+      expect((await customers.list({ search: 'ada_' })).total).toBe(0);
     });
   });
 }

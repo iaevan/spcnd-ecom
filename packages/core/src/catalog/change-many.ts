@@ -2,6 +2,7 @@ import type { SpcndDb } from '@spacendigital/db';
 import { changePrice } from '@spacendigital/types';
 import type { Product, ProductVariation } from '../entities.js';
 import { InvalidFieldError } from '../errors.js';
+import { type ManyChanged, changeEach } from '../many.js';
 import type { ProductDetails } from './product-details.js';
 import type { UpdateProductInput } from './product-input.js';
 
@@ -35,12 +36,6 @@ export interface ProductsChange
   removeTagNames?: string[];
 }
 
-export interface ManyChanged {
-  changed: number[];
-  /** The ones that stayed as they were, and why. */
-  failed: { id: number; error: unknown }[];
-}
-
 /** What this needs of the ProductService. */
 interface Products {
   get(id: number): Promise<Product>;
@@ -51,23 +46,13 @@ interface Products {
   trash(id: number): Promise<void>;
 }
 
-/** Changes each product as a whole or not at all. One that can't be changed doesn't stop the rest. */
+/** Changes each product as a whole or not at all. */
 export async function changeMany(
   { db, products, decimals }: { db: SpcndDb; products: Products; decimals: number },
   ids: number[],
   change: ProductsChange,
 ): Promise<ManyChanged> {
-  const result: ManyChanged = { changed: [], failed: [] };
-  // Each one once, or it would be raised twice.
-  for (const id of new Set(ids)) {
-    try {
-      await db.transaction(() => changeOne(products, id, change, decimals));
-      result.changed.push(id);
-    } catch (error) {
-      result.failed.push({ id, error });
-    }
-  }
-  return result;
+  return changeEach(ids, (id) => db.transaction(() => changeOne(products, id, change, decimals)));
 }
 
 async function changeOne(

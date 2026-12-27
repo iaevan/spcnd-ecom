@@ -1,7 +1,6 @@
 import type { Schema, SpcndDb } from '@spacendigital/db';
 import type { PaginatedResult, StockStatus } from '@spacendigital/types';
 import {
-  type AnyColumn,
   type SQL,
   and,
   asc,
@@ -17,6 +16,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Product } from '../entities.js';
+import { contains, everyWord } from '../search/words.js';
 import type { SettingsService } from '../settings/service.js';
 
 export const PRODUCT_ORDERS = [
@@ -52,8 +52,8 @@ export interface ProductListQuery {
   minPrice?: string;
   maxPrice?: string;
   /**
-   * A part of the name, a tag, or the SKU or barcode of the product or one of
-   * its variations. Use SearchAdapter for real search.
+   * Words from the name, the tags, and the SKU or barcode of the product or one
+   * of its variations. Use SearchAdapter for real search.
    */
   search?: string;
   include?: number[];
@@ -193,28 +193,30 @@ export function runningLow(db: SpcndDb, shopAmount: number): SQL | undefined {
   return or(own, exists(db.drizzle.select({ id: v.id }).from(v).where(few)));
 }
 
-function matching(db: SpcndDb, words: string): SQL | undefined {
+function matching(db: SpcndDb, search: string): SQL | undefined {
   const { products: p, productVariations: v, productTags: t, productTagMap: map } = db.schema;
   const d = db.drizzle;
-  // "%" and "_" are wildcards to the database, but not to who typed them.
-  const pattern = `%${words.trim().replace(/[!%_]/g, '!$&')}%`;
-  const has = (column: AnyColumn) =>
-    sql`lower(${column}) LIKE lower(${sql.param(pattern)}) ESCAPE '!'`;
-  const variations = d
-    .select({ id: v.productId })
-    .from(v)
-    .where(or(has(v.sku), has(v.globalUniqueId)));
-  const tagged = d
-    .select({ id: map.productId })
-    .from(map)
-    .innerJoin(t, eq(t.id, map.tagId))
-    .where(has(t.name));
-  return or(
-    has(p.name),
-    has(p.sku),
-    has(p.globalUniqueId),
-    inArray(p.id, variations),
-    inArray(p.id, tagged),
+  return everyWord(search, (word) =>
+    or(
+      contains(p.name, word),
+      contains(p.sku, word),
+      contains(p.globalUniqueId, word),
+      inArray(
+        p.id,
+        d
+          .select({ id: v.productId })
+          .from(v)
+          .where(or(contains(v.sku, word), contains(v.globalUniqueId, word))),
+      ),
+      inArray(
+        p.id,
+        d
+          .select({ id: map.productId })
+          .from(map)
+          .innerJoin(t, eq(t.id, map.tagId))
+          .where(contains(t.name, word)),
+      ),
+    ),
   );
 }
 

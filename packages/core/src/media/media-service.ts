@@ -3,6 +3,7 @@ import type { MediaSource, PaginatedResult } from '@spacendigital/types';
 import { and, asc, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { Media } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
+import { contains, everyWord } from '../search/words.js';
 import type { MediaAdapter } from '../services/interfaces.js';
 import { nowIso, randomString, slugify } from '../utils.js';
 import { readPicture } from './picture.js';
@@ -64,8 +65,9 @@ export class MediaService {
     const { media } = schema;
     const page = Math.max(1, query.page ?? 1);
     const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
-    const term = `%${query.search}%`;
-    const where = query.search ? or(like(media.name, term), like(media.alt, term)) : undefined;
+    const where = query.search
+      ? everyWord(query.search, (word) => or(contains(media.name, word), contains(media.alt, word)))
+      : undefined;
     const items = await drizzle
       .select()
       .from(media)

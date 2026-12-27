@@ -18,6 +18,7 @@ import {
   filterCouponIsValid,
   filterCouponList,
 } from '../events.js';
+import { contains, everyWord } from '../search/words.js';
 import type { SettingsService } from '../settings/service.js';
 import { nowIso, randomString } from '../utils.js';
 
@@ -88,10 +89,8 @@ export class CouponService {
     const page = Math.max(1, query.page ?? 1);
     const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
     const where = query.search
-      ? or(
-          // Codes are kept in lower case, and shown in capitals.
-          like(s.coupons.code, `%${formatCouponCode(query.search)}%`),
-          like(s.coupons.description, `%${query.search}%`),
+      ? everyWord(query.search, (word) =>
+          or(contains(s.coupons.code, word), contains(s.coupons.description, word)),
         )
       : and(...(await this.deps.bus.applyFilters(filterCouponList, [])));
     const base = db.drizzle.select().from(s.coupons);

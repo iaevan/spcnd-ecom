@@ -12,8 +12,8 @@ import { isStaff } from '../auth.js';
 import {
   type ApiEnv,
   createRouter,
-  errorAnswer,
   intParam,
+  manyAnswer,
   pageQuery,
   setListHeaders,
 } from '../shared.js';
@@ -119,11 +119,7 @@ export function catalogRoutes() {
   app.post('/products/bulk', async (c) => {
     const core = c.get('core');
     const { ids, change } = productsChange(await jsonBody(c));
-    const { changed, failed } = await core.products.changeMany(ids, change);
-    return c.json({
-      changed,
-      failed: failed.map(({ id, error }) => ({ id, ...errorAnswer(error, core).body })),
-    });
+    return c.json(manyAnswer(await core.products.changeMany(ids, change), core));
   });
 
   /** Makes a draft like this one, called `name` when it's sent. */
