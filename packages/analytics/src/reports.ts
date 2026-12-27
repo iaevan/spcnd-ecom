@@ -1,6 +1,7 @@
+import { runningLow } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
-import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { REPORTING_STATUSES } from './sync.js';
 
 /**
@@ -257,33 +258,32 @@ export async function customersReport(db: SpcndDb, limit = 25) {
   }));
 }
 
-/** 8. Stock: low/out-of-stock overview from the product lookup. */
+/**
+ * 8. Stock: what is running low or sold out. A product's own number, or its
+ * variation's, comes before the shop's `lowStockThreshold`.
+ */
 export async function stockReport(db: SpcndDb, lowStockThreshold = 2, limit = 50) {
   const s = db.schema;
-  const managed = await db.drizzle
-    .select({
-      productId: s.products.id,
-      name: s.products.name,
-      stockQuantity: s.products.stockQuantity,
-      stockStatus: s.products.stockStatus,
-    })
-    .from(s.products)
-    .where(eq(s.products.manageStock, true))
-    .orderBy(asc(s.products.stockQuantity))
-    .limit(limit);
+  const stock = (where: SQL | undefined) =>
+    db.drizzle
+      .select({
+        productId: s.products.id,
+        name: s.products.name,
+        stockQuantity: s.products.stockQuantity,
+        stockStatus: s.products.stockStatus,
+      })
+      .from(s.products)
+      .where(where)
+      .orderBy(asc(s.products.stockQuantity))
+      .limit(limit);
   const outOfStock = await db.drizzle
     .select({ count: sql<number>`count(*)` })
     .from(s.productMetaLookup)
     .where(eq(s.productMetaLookup.stockStatus, 'outofstock'));
   return {
     outOfStockCount: Number(outOfStock[0]?.count ?? 0),
-    lowStock: managed.filter(
-      (p) =>
-        p.stockQuantity !== null &&
-        p.stockQuantity <= lowStockThreshold &&
-        p.stockStatus !== 'outofstock',
-    ),
-    products: managed,
+    lowStock: await stock(and(ne(s.products.status, 'trash'), runningLow(db, lowStockThreshold))),
+    products: await stock(eq(s.products.manageStock, true)),
   };
 }
 

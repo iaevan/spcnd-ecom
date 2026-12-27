@@ -1,11 +1,43 @@
 import {
   type CreateRefundInput,
+  ORDER_ORDERS,
   type OrderListQuery,
   PAYMENT_SERVICE,
   SpcndError,
 } from '@spacendigital/core';
-import type { OrderStatus } from '@spacendigital/types';
-import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import { ORDER_STATUSES, type OrderStatus } from '@spacendigital/types';
+import { createRouter, intParam, manyAnswer, pageQuery, setListHeaders } from '../shared.js';
+import {
+  type Reader,
+  id as anId,
+  date,
+  entry,
+  jsonBody,
+  oneOf,
+  optional,
+  readFields,
+  someIds,
+  text,
+} from './fields.js';
+
+/** One status or several with commas between them; `any` is all but the bin. */
+const statuses: Reader = (value, field) => {
+  const wanted = String(value).split(',');
+  return wanted.includes('any')
+    ? undefined
+    : wanted.map((one) => oneOf(ORDER_STATUSES)(one, field));
+};
+
+const readQuery = entry({
+  status: optional(statuses),
+  customer: anId,
+  product: anId,
+  after: date,
+  before: date,
+  search: text(200),
+  orderby: oneOf(ORDER_ORDERS),
+  order: oneOf(['asc', 'desc']),
+});
 
 /** /api/v1 orders + notes + refunds + status transitions. */
 export function orderRoutes() {
@@ -14,18 +46,30 @@ export function orderRoutes() {
   app.get('/orders', async (c) => {
     const core = c.get('core');
     const { page, perPage } = pageQuery(c);
-    const status = c.req.query('status');
-    const query: OrderListQuery = {
-      page,
-      perPage,
-      status: status ? (status.split(',') as OrderStatus[]) : undefined,
-      customerId: c.req.query('customer') ? Number(c.req.query('customer')) : undefined,
-      orderBy: c.req.query('orderby') as OrderListQuery['orderBy'],
-      order: c.req.query('order') as OrderListQuery['order'],
-    };
+    const {
+      customer: customerId,
+      product: productId,
+      orderby: orderBy,
+      ...rest
+    } = readQuery(c.req.query(), 'query') as Record<string, never>;
+    const query: OrderListQuery = { ...rest, page, perPage, customerId, productId, orderBy };
     const result = await core.orders.list(query);
     setListHeaders(c, result.total, result.totalPages, result.page);
-    return c.json(result.items);
+    return c.json(await core.orders.summarize(result.items));
+  });
+
+  /** For the tabs above the list. */
+  app.get('/orders-counts', async (c) => c.json(await c.get('core').orders.counts()));
+
+  /** The same status for up to 100 orders. Says which ones couldn't be changed, and why. */
+  app.post('/orders/bulk', async (c) => {
+    const core = c.get('core');
+    const body = await jsonBody(c);
+    const { ids, status, note } = readFields(
+      { ...body, ids: body.ids ?? [], status: body.status ?? '' },
+      { ids: someIds, status: oneOf(ORDER_STATUSES), note: text(5000) },
+    ) as { ids: number[]; status: OrderStatus; note?: string };
+    return c.json(manyAnswer(await core.orders.setStatuses(ids, status, note), core));
   });
 
   app.post('/orders', async (c) => {

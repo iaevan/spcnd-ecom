@@ -170,6 +170,18 @@ export const shippingClasses = sqliteTable(
   (t) => [uniqueIndex('shipping_classes_slug_uq').on(t.slug)],
 );
 
+export const productBrands = sqliteTable(
+  'product_brands',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description').notNull().default(''),
+    thumbnailId: integer('thumbnail_id').references(() => media.id, { onDelete: 'set null' }),
+  },
+  (t) => [uniqueIndex('product_brands_slug_uq').on(t.slug)],
+);
+
 export const products = sqliteTable(
   'products',
   {
@@ -184,6 +196,8 @@ export const products = sqliteTable(
     regularPrice: money('regular_price'),
     salePrice: money('sale_price'),
     price: money('price'),
+    /** What the shop pays for one. Never shown to shoppers. */
+    cost: money('cost'),
     dateOnSaleFrom: ts('date_on_sale_from'),
     dateOnSaleTo: ts('date_on_sale_to'),
     status: text('status', { enum: PRODUCT_STATUSES }).notNull().default('publish'),
@@ -217,6 +231,7 @@ export const products = sqliteTable(
     parentId: integer('parent_id').references((): AnySQLiteColumn => products.id, {
       onDelete: 'cascade',
     }),
+    brandId: integer('brand_id').references(() => productBrands.id, { onDelete: 'set null' }),
     imageId: integer('image_id').references(() => media.id, { onDelete: 'set null' }),
     galleryImageIds: json('gallery_image_ids').$type<number[]>().notNull().default([]),
     downloadLimit: integer('download_limit').notNull().default(-1),
@@ -230,6 +245,10 @@ export const products = sqliteTable(
     downloads: json('downloads').$type<unknown[]>().notNull().default([]),
     externalUrl: text('external_url'),
     buttonText: text('button_text'),
+    originCountry: text('origin_country'),
+    customsCode: text('customs_code'),
+    /** The day a draft goes live by itself. */
+    publishAt: ts('publish_at'),
     dateCreated: ts('date_created').notNull(),
     dateModified: ts('date_modified').notNull(),
   },
@@ -241,6 +260,11 @@ export const products = sqliteTable(
     index('products_parent_idx').on(t.parentId),
     index('products_shipping_class_idx').on(t.shippingClassId),
     index('products_image_idx').on(t.imageId),
+    index('products_brand_idx').on(t.brandId),
+    index('products_publish_at_idx').on(t.publishAt),
+    index('products_sale_dates_idx')
+      .on(t.id)
+      .where(sql`${t.dateOnSaleFrom} IS NOT NULL OR ${t.dateOnSaleTo} IS NOT NULL`),
     check('products_type_chk', sql.raw(`"type" IN (${inList(PRODUCT_TYPES)})`)),
     check('products_status_chk', sql.raw(`"status" IN (${inList(PRODUCT_STATUSES)})`)),
     check(
@@ -261,13 +285,17 @@ export const productVariations = sqliteTable(
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
     sku: text('sku'),
+    globalUniqueId: text('global_unique_id'),
     regularPrice: money('regular_price'),
     salePrice: money('sale_price'),
     price: money('price'),
+    /** Empty: the same as the product's. */
+    cost: money('cost'),
     dateOnSaleFrom: ts('date_on_sale_from'),
     dateOnSaleTo: ts('date_on_sale_to'),
     stockQuantity: stock('stock_quantity'),
     stockStatus: text('stock_status', { enum: STOCK_STATUSES }).notNull().default('instock'),
+    lowStockAmount: integer('low_stock_amount'),
     weight: stock('weight'),
     weightUnit: text('weight_unit'),
     length: stock('length'),
@@ -295,6 +323,9 @@ export const productVariations = sqliteTable(
   (t) => [
     uniqueIndex('product_variations_sku_uq').on(t.sku),
     index('product_variations_product_idx').on(t.productId),
+    index('product_variations_sale_dates_idx')
+      .on(t.id)
+      .where(sql`${t.dateOnSaleFrom} IS NOT NULL OR ${t.dateOnSaleTo} IS NOT NULL`),
     check(
       'product_variations_manage_stock_chk',
       sql.raw(`"manage_stock" IN (${inList(VARIATION_MANAGE_STOCK)})`),
@@ -470,6 +501,7 @@ export const productUpsellMap = sqliteTable(
     upsellId: integer('upsell_id')
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.productId, t.upsellId] })],
 );
@@ -483,6 +515,7 @@ export const productCrosssellMap = sqliteTable(
     crosssellId: integer('crosssell_id')
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.productId, t.crosssellId] })],
 );

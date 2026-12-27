@@ -1,5 +1,5 @@
 import { migrate, sqlite } from '@spacendigital/db';
-import type { CreateProductInput } from '../src/catalog/product-service.js';
+import type { CreateProductInput } from '../src/catalog/product-input.js';
 import type { Product } from '../src/entities.js';
 import { type SpcndCore, type SpcndCoreConfig, createSpcndCore } from '../src/index.js';
 

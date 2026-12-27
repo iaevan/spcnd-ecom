@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Media, Product } from '../entities.js';
 import { optionsOf } from './variations.js';
 
-/** A category or a tag on a product. */
+/** A category, a tag or the brand of a product. */
 export interface ProductTerm {
   id: number;
   name: string;
@@ -23,6 +23,7 @@ export interface ExtraField {
 export interface ProductSummary extends Product {
   /** The cover. */
   image: ProductImage | null;
+  brand: ProductTerm | null;
   categories: ProductTerm[];
 }
 
@@ -85,15 +86,28 @@ async function loadCategories(db: SpcndDb, ids: number[]): Promise<Map<number, P
   return found;
 }
 
-/** Adds the cover and the categories to a page of products, in two queries. */
+async function loadBrands(db: SpcndDb, products: Product[]): Promise<Map<number, ProductTerm>> {
+  const ids = new Set(products.map((product) => product.brandId).filter((id) => id !== null));
+  if (ids.size === 0) return new Map();
+  const { productBrands: t } = db.schema;
+  const rows = await db.drizzle
+    .select({ id: t.id, name: t.name, slug: t.slug })
+    .from(t)
+    .where(inArray(t.id, [...ids]));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Adds the cover, the brand and the categories to a page of products, in three queries. */
 export async function summarize(db: SpcndDb, products: Product[]): Promise<ProductSummary[]> {
   const images = await loadImages(db, products.flatMap(imageIdsOf));
   const categories = await loadCategories(
     db,
     products.map((product) => product.id),
   );
+  const brands = await loadBrands(db, products);
   return products.map((product) => ({
     ...product,
+    brand: brands.get(product.brandId ?? 0) ?? null,
     image: images.get(imageIdsOf(product).find((id) => images.has(id)) ?? 0) ?? null,
     categories: categories.get(product.id) ?? [],
   }));
@@ -109,6 +123,7 @@ export async function loadDetails(
   const byId = await loadImages(db, ids);
   const images = ids.map((id) => byId.get(id)).filter((image) => image !== undefined);
   const categories = (await loadCategories(db, [product.id])).get(product.id) ?? [];
+  const brand = (await loadBrands(db, [product])).get(product.brandId ?? 0) ?? null;
   const tags = await db.drizzle
     .select({ id: t.id, name: t.name, slug: t.slug })
     .from(map)
@@ -126,6 +141,7 @@ export async function loadDetails(
     image: images[0] ?? null,
     images,
     options: optionsOf(product),
+    brand,
     categories,
     tags,
     seoTitle: own(SEO_KEYS.seoTitle),

@@ -2,10 +2,11 @@ import type { SpcndDb } from '@spacendigital/db';
 import type { TypedBus } from '@spacendigital/plugin-system';
 import type { Address, AddressType, PaginatedResult } from '@spacendigital/types';
 import { EMPTY_ADDRESS, Money, PAID_ORDER_STATUSES } from '@spacendigital/types';
-import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Customer, CustomerAddress } from '../entities.js';
 import { NotFoundError, SpcndError } from '../errors.js';
 import { customerCreated, customerDeleted, customerUpdated } from '../events.js';
+import { contains, everyWord } from '../search/words.js';
 import { nowIso } from '../utils.js';
 
 export interface CreateCustomerInput {
@@ -91,13 +92,10 @@ export class CustomerService {
     const conds = [];
     if (query.role) conds.push(eq(s.customers.role, query.role));
     if (query.search) {
-      const term = `%${query.search}%`;
+      const { email, firstName, lastName, displayName } = s.customers;
       conds.push(
-        or(
-          like(s.customers.email, term),
-          like(s.customers.firstName, term),
-          like(s.customers.lastName, term),
-          like(s.customers.displayName, term),
+        everyWord(query.search, (word) =>
+          or(...[email, firstName, lastName, displayName].map((column) => contains(column, word))),
         ),
       );
     }

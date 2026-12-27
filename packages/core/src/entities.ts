@@ -8,6 +8,7 @@ export type NewProduct = Tables['products']['$inferInsert'];
 export type ProductVariation = Tables['productVariations']['$inferSelect'];
 export type NewProductVariation = Tables['productVariations']['$inferInsert'];
 export type ProductCategory = Tables['productCategories']['$inferSelect'];
+export type ProductBrand = Tables['productBrands']['$inferSelect'];
 export type ProductTag = Tables['productTags']['$inferSelect'];
 export type ProductAttribute = Tables['productAttributes']['$inferSelect'];
 export type ProductAttributeTerm = Tables['productAttributeTerms']['$inferSelect'];

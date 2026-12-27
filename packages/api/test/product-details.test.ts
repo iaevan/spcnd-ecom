@@ -73,7 +73,7 @@ describe('a product in full', () => {
       categories: [{ id: apparel.body.id, name: 'Apparel', slug: 'apparel' }],
       tags: [{ id: winter.body.id, name: 'Winter', slug: 'winter' }],
       upsellIds: [cap.id],
-      crosssellIds: [cap.id, socks.id],
+      crosssellIds: [socks.id, cap.id],
       groupedIds: [],
       image: { id: 2, url: 'https://img.example/back.jpg' },
       images: [

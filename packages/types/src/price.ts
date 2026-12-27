@@ -1,4 +1,4 @@
-import { Money } from './money.js';
+import { MONEY_DECIMALS, Money } from './money.js';
 
 /** How a shop writes its prices: its currency settings, with the sign looked up. */
 export interface PriceFormat {
@@ -37,4 +37,36 @@ export function formatPrice(value: string | null, format: PriceFormat): string {
 export function inCurrency(format: PriceFormat, currency: string): PriceFormat {
   if (currency === format.currency) return format;
   return { ...format, currency, symbol: currency, position: 'right_space' };
+}
+
+const PRICE_CHANGE = /^([+-]?)(\d{1,11}(?:\.\d{1,4})?)(%?)$/;
+
+/**
+ * A stored price after a change: '15' sets it, '+2.50' and '-2.50' move it, and
+ * '+10%' and '-10%' move it by a part of itself, rounded to the shop's decimals.
+ * Null when there is no price to move.
+ */
+export function changePrice(from: string | null, change: string, decimals: number): string | null {
+  const [, sign, number, percent] = PRICE_CHANGE.exec(change) ?? [];
+  if (!number || (percent && !sign)) {
+    throw new TypeError(`"${change}" isn't a change of price like 15, -2.50 or +10%.`);
+  }
+  const amount = Money.fromDecimal(number);
+  if (!sign) return amount.toDbString();
+  if (from === null) return null;
+  const price = Money.fromDb(from);
+  const step = sign === '-' ? amount.neg() : amount;
+  const changed = percent ? addPercent(price, step, decimals) : price.add(step);
+  if (changed.isNegative()) throw new RangeError("A price can't go below zero.");
+  return changed.toDbString();
+}
+
+/** In whole numbers, and rounded once: 7.994996 is 7.99, not 8.00 by way of 7.9950. */
+function addPercent(price: Money, percent: Money, decimals: number): Money {
+  const hundred = BigInt(Money.fromDecimal(100).minor);
+  const cent = 10n ** BigInt(MONEY_DECIMALS - Math.min(decimals, MONEY_DECIMALS));
+  const whole = BigInt(price.minor) * (hundred + BigInt(percent.minor));
+  const half = (hundred * cent) / 2n;
+  const cents = (whole < 0n ? whole - half : whole + half) / (hundred * cent);
+  return Money.fromMinor(Number(cents * cent));
 }

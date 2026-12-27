@@ -166,6 +166,18 @@ export const shippingClasses = mysqlTable(
   (t) => [uniqueIndex('shipping_classes_slug_uq').on(t.slug)],
 );
 
+export const productBrands = mysqlTable(
+  'product_brands',
+  {
+    id: id(),
+    name: varchar('name', { length: 200 }).notNull(),
+    slug: varchar('slug', { length: 200 }).notNull(),
+    description: emptyText('description'),
+    thumbnailId: ref('thumbnail_id').references(() => media.id, { onDelete: 'set null' }),
+  },
+  (t) => [uniqueIndex('product_brands_slug_uq').on(t.slug)],
+);
+
 export const products = mysqlTable(
   'products',
   {
@@ -180,6 +192,8 @@ export const products = mysqlTable(
     regularPrice: money('regular_price'),
     salePrice: money('sale_price'),
     price: money('price'),
+    /** What the shop pays for one. Never shown to shoppers. */
+    cost: money('cost'),
     dateOnSaleFrom: ts('date_on_sale_from'),
     dateOnSaleTo: ts('date_on_sale_to'),
     status: varchar('status', { length: 20, enum: PRODUCT_STATUSES }).notNull().default('publish'),
@@ -219,6 +233,7 @@ export const products = mysqlTable(
     parentId: ref('parent_id').references((): AnyMySqlColumn => products.id, {
       onDelete: 'cascade',
     }),
+    brandId: ref('brand_id').references(() => productBrands.id, { onDelete: 'set null' }),
     imageId: ref('image_id').references(() => media.id, { onDelete: 'set null' }),
     galleryImageIds: json('gallery_image_ids').$type<number[]>().notNull().default([]),
     downloadLimit: integer('download_limit').notNull().default(-1),
@@ -232,6 +247,10 @@ export const products = mysqlTable(
     downloads: json('downloads').$type<unknown[]>().notNull().default([]),
     externalUrl: varchar('external_url', { length: 500 }),
     buttonText: varchar('button_text', { length: 200 }),
+    originCountry: varchar('origin_country', { length: 2 }),
+    customsCode: varchar('customs_code', { length: 20 }),
+    /** The day a draft goes live by itself. */
+    publishAt: ts('publish_at'),
     dateCreated: ts('date_created').notNull(),
     dateModified: ts('date_modified').notNull(),
   },
@@ -243,6 +262,9 @@ export const products = mysqlTable(
     index('products_parent_idx').on(t.parentId),
     index('products_shipping_class_idx').on(t.shippingClassId),
     index('products_image_idx').on(t.imageId),
+    index('products_brand_idx').on(t.brandId),
+    index('products_publish_at_idx').on(t.publishAt),
+    index('products_sale_dates_idx').on(t.dateOnSaleFrom, t.dateOnSaleTo),
     check('products_type_chk', sql.raw(`\`type\` IN (${inList(PRODUCT_TYPES)})`)),
     check('products_status_chk', sql.raw(`\`status\` IN (${inList(PRODUCT_STATUSES)})`)),
     check(
@@ -263,15 +285,19 @@ export const productVariations = mysqlTable(
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
     sku: varchar('sku', { length: 100 }),
+    globalUniqueId: varchar('global_unique_id', { length: 100 }),
     regularPrice: money('regular_price'),
     salePrice: money('sale_price'),
     price: money('price'),
+    /** Empty: the same as the product's. */
+    cost: money('cost'),
     dateOnSaleFrom: ts('date_on_sale_from'),
     dateOnSaleTo: ts('date_on_sale_to'),
     stockQuantity: stock('stock_quantity'),
     stockStatus: varchar('stock_status', { length: 20, enum: STOCK_STATUSES })
       .notNull()
       .default('instock'),
+    lowStockAmount: integer('low_stock_amount'),
     weight: stock('weight'),
     weightUnit: varchar('weight_unit', { length: 2 }),
     length: stock('length'),
@@ -303,6 +329,7 @@ export const productVariations = mysqlTable(
   (t) => [
     uniqueIndex('product_variations_sku_uq').on(t.sku),
     index('product_variations_product_idx').on(t.productId),
+    index('product_variations_sale_dates_idx').on(t.dateOnSaleFrom, t.dateOnSaleTo),
     check(
       'product_variations_manage_stock_chk',
       sql.raw(`\`manage_stock\` IN (${inList(VARIATION_MANAGE_STOCK)})`),
@@ -486,6 +513,7 @@ export const productUpsellMap = mysqlTable(
     upsellId: ref('upsell_id')
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.productId, t.upsellId] })],
 );
@@ -499,6 +527,7 @@ export const productCrosssellMap = mysqlTable(
     crosssellId: ref('crosssell_id')
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.productId, t.crosssellId] })],
 );
