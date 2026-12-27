@@ -23,14 +23,15 @@ jobs:
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+        # Every test makes a new database. In memory that is several times faster.
+        options: --tmpfs /var/lib/postgresql/data --health-cmd pg_isready --health-interval 5s --health-retries 20
       mysql:
         # 8.0 is the oldest version the library supports.
         image: mysql:8.0
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
         ports: ['3306:3306']
-        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-retries 20
+        options: --tmpfs /var/lib/mysql --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

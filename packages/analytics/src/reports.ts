@@ -30,9 +30,11 @@ function aggMinor(dialect: SpcndDb['dialect'], value: string | number | null): n
   return Money.fromDb(String(value)).minor;
 }
 
+const countedStatuses = (range: ReportRange) => range.statuses ?? [...REPORTING_STATUSES];
+
 function statsConds(db: SpcndDb, range: ReportRange) {
   const s = db.schema;
-  const conds = [inArray(s.orderStats.status, range.statuses ?? [...REPORTING_STATUSES])];
+  const conds = [inArray(s.orderStats.status, countedStatuses(range))];
   if (range.after) conds.push(gte(s.orderStats.dateCreated, range.after));
   if (range.before) conds.push(lte(s.orderStats.dateCreated, range.before));
   return and(...conds);
@@ -61,13 +63,15 @@ export interface RevenueReport {
 export async function revenueReport(db: SpcndDb, range: ReportRange = {}): Promise<RevenueReport> {
   const s = db.schema;
   const rows = await db.drizzle.select().from(s.orderStats).where(statsConds(db, range));
-  const refundConds = [];
+  // Only refunds of the orders above: one refunded in full has left the sales already.
+  const refundConds = [inArray(s.orderStats.status, countedStatuses(range))];
   if (range.after) refundConds.push(gte(s.orderRefunds.dateCreated, range.after));
   if (range.before) refundConds.push(lte(s.orderRefunds.dateCreated, range.before));
   const refunds = await db.drizzle
-    .select()
+    .select({ amount: s.orderRefunds.amount })
     .from(s.orderRefunds)
-    .where(refundConds.length > 0 ? and(...refundConds) : undefined);
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderRefunds.orderId))
+    .where(and(...refundConds));
 
   const intervals = new Map<
     string,

@@ -1,17 +1,9 @@
-import {
-  Button,
-  Card,
-  Field,
-  Input,
-  Select,
-  StatusBadge,
-  Table,
-  moneyString,
-} from '@spacendigital/ui';
+import { Button, Card, Field, Input, Select, StatusBadge, Table } from '@spacendigital/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { type OrderRow, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 interface NoteRow {
   id: number;
@@ -39,6 +31,7 @@ const STATUSES = [
 ];
 
 export function OrderDetailPage() {
+  const { price } = useMoney();
   const { id } = useParams();
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['order', id] });
@@ -95,11 +88,12 @@ export function OrderDetailPage() {
 
   const o = order.data;
   if (!o) return <p className="text-sm text-zinc-500">Loading…</p>;
+  const amount = (value: string | null) => price(value, o.currency);
   const lineItems = (o.items ?? []).filter((i) => i.type === 'line_item');
   const paidWith = o.paymentMethodTitle || 'this payment method';
 
   const sendRefund = () => {
-    const question = `Send ${moneyString(refundAmount)} back to the customer through ${paidWith}? This can't be undone.`;
+    const question = `Send ${amount(refundAmount) || refundAmount} back to the customer through ${paidWith}? This can't be undone.`;
     if (confirm(question)) refund.mutate(true);
   };
 
@@ -122,16 +116,16 @@ export function OrderDetailPage() {
                 <tr key={item.id}>
                   <td className="px-3 py-2">{item.name}</td>
                   <td className="px-3 py-2">{item.quantity}</td>
-                  <td className="px-3 py-2">{moneyString(item.subtotal)}</td>
-                  <td className="px-3 py-2">{moneyString(item.total)}</td>
+                  <td className="px-3 py-2">{amount(item.subtotal)}</td>
+                  <td className="px-3 py-2">{amount(item.total)}</td>
                 </tr>
               ))}
             </Table>
             <div className="mt-3 space-y-1 border-t border-zinc-100 pt-3 text-right text-sm">
-              <p>Discount: {moneyString(o.discountTotal)}</p>
-              <p>Shipping: {moneyString(o.shippingTotal)}</p>
-              <p>Tax: {moneyString(o.totalTax)}</p>
-              <p className="text-base font-semibold">Total: {moneyString(o.total)}</p>
+              <p>Discount: {amount(o.discountTotal)}</p>
+              <p>Shipping: {amount(o.shippingTotal)}</p>
+              <p>Tax: {amount(o.totalTax)}</p>
+              <p className="text-base font-semibold">Total: {amount(o.total)}</p>
             </div>
           </Card>
 
@@ -258,7 +252,7 @@ export function OrderDetailPage() {
             <ul className="mt-3 space-y-1 text-xs text-zinc-500">
               {(refunds.data ?? []).map((r) => (
                 <li key={r.id}>
-                  -{moneyString(r.amount)} {r.reason ? `— ${r.reason}` : ''}
+                  -{amount(r.amount)} {r.reason ? `— ${r.reason}` : ''}
                   {r.refundedPayment ? '' : ' (recorded only)'}
                 </li>
               ))}

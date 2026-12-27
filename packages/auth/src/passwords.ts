@@ -71,3 +71,21 @@ export function needsRehash(stored: string, iterations = DEFAULT_PBKDF2_ITERATIO
   const parsed = parse(stored);
   return !parsed || parsed.iterations < iterations;
 }
+
+/** How passwords are stored. Swap it where PBKDF2 at full strength isn't available. */
+export interface PasswordHasher {
+  hash(password: string): Promise<string>;
+  /** Never throws: an empty or malformed stored value doesn't verify. */
+  verify(password: string, stored: string): Promise<boolean>;
+  /** True when `stored` is weaker than what `hash` makes now. */
+  needsRehash(stored: string): boolean;
+}
+
+/** The default hasher. */
+export function pbkdf2(iterations = DEFAULT_PBKDF2_ITERATIONS): PasswordHasher {
+  return {
+    hash: (password) => hashPassword(password, iterations),
+    verify: verifyPassword,
+    needsRehash: (stored) => needsRehash(stored, iterations),
+  };
+}

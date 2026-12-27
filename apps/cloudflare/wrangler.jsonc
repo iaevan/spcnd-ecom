@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "my-shop",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  // The shop: one Durable Object with its own SQLite database.
+  "durable_objects": { "bindings": [{ "name": "SHOP", "class_name": "Shop" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shop"] }],
+  // The admin, served as static files at /spcnd-admin.
+  "build": { "command": "npx spcnd-cloudflare-admin public" },
+  "assets": { "directory": "public", "binding": "ASSETS" },
+  // Clean up old carts and drafts once a night.
+  "triggers": { "crons": ["0 3 * * *"] },
+  "vars": { "ADMIN_EMAIL": "admin@example.com", "STORE_URL": "http://localhost:8787" }
+}

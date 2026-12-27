@@ -21,6 +21,15 @@ const ORDER = {
   items: [],
 };
 
+const DOLLAR = {
+  currency: 'USD',
+  symbol: '$',
+  position: 'left',
+  decimals: 2,
+  decimalSeparator: '.',
+  thousandSeparator: ',',
+};
+
 describe('refunding an order', () => {
   let root: Root;
   let page: HTMLElement;
@@ -35,6 +44,7 @@ describe('refunding an order', () => {
         refunds.push(JSON.parse(String(init.body)));
         return Response.json({ id: 1 }, { status: 201 });
       }
+      if (path.endsWith('/data/currencies/current')) return Response.json(DOLLAR);
       return Response.json(path.endsWith('/orders/7') ? { ...ORDER, gatewayRefunds } : []);
     });
     root.render(

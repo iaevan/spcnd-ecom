@@ -16,6 +16,20 @@ export * from './settings/service.js';
 export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
+export type {
+  ExtraField,
+  ProductDetails,
+  ProductImage,
+  ProductSummary,
+  ProductTerm,
+} from './catalog/product-details.js';
+export {
+  type CategoryInput,
+  type Counted,
+  type TagInput,
+  TaxonomyService,
+} from './catalog/taxonomy-service.js';
+export { type VariationInput, optionsOf } from './catalog/variations.js';
 export * from './customers/customer-service.js';
 export * from './coupons/coupon-service.js';
 export * from './discounts/discounts.js';
@@ -29,10 +43,12 @@ export * from './sessions/session-service.js';
 export * from './webhooks/webhook-service.js';
 export * from './media/media-service.js';
 export * from './downloads/download-service.js';
+export * from './queue/db-queue.js';
 export * from './queue/memory-queue.js';
 export * from './cache/memory-cache.js';
 export * from './search/db-search.js';
 export * from './seo/jsonld.js';
 export * from './gdpr/exporters.js';
+export * from './gdpr/personal-data.js';
 export * from './jobs/scheduled.js';
 export * from './app.js';

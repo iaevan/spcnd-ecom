@@ -1,16 +1,16 @@
 ---
-import { formatPrice } from '@spacendigital/astro';
+import { formatPrice, type PriceFormat } from '@spacendigital/astro';
 interface Props {
   price: string | null;
   regularPrice?: string | null;
-  symbol?: string;
+  format: PriceFormat;
 }
-const { price, regularPrice, symbol = '$' } = Astro.props;
+const { price, regularPrice, format } = Astro.props;
 const onSale = regularPrice && price && Number(price) < Number(regularPrice);
 ---
 <span class="spcnd-price">
-  {onSale && <del>{formatPrice(regularPrice ?? null, symbol)}</del>}
-  <ins>{formatPrice(price, symbol)}</ins>
+  {onSale && <del>{formatPrice(regularPrice ?? null, format)}</del>}
+  <ins>{formatPrice(price, format)}</ins>
 </span>
 <style>
   .spcnd-price del { opacity: 0.5; margin-right: 0.4em; }

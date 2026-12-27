@@ -1,4 +1,4 @@
-import { type Address, Money } from '@spacendigital/types';
+import { type Address, type PriceFormat, formatMinor } from '@spacendigital/types';
 import type { ReactNode } from 'react';
 
 /**
@@ -20,7 +20,7 @@ export interface EmailTheme {
 export interface OrderEmailData {
   orderNumber: string;
   dateCreated: string;
-  currencySymbol: string;
+  priceFormat: PriceFormat;
   items: { name: string; quantity: number; totalMinor: number }[];
   subtotalMinor: number;
   discountTotalMinor: number;
@@ -39,10 +39,6 @@ const cell: React.CSSProperties = {
   textAlign: 'left',
   verticalAlign: 'top',
 };
-
-export function formatAmount(minor: number, symbol: string): string {
-  return `${symbol}${Money.fromMinor(minor).toFixed(2)}`;
-}
 
 export function EmailLayout({
   theme,
@@ -111,7 +107,7 @@ export function EmailLayout({
 }
 
 export function OrderTable({ order }: { order: OrderEmailData }): JSX.Element {
-  const symbol = order.currencySymbol;
+  const { priceFormat } = order;
   return (
     <table
       width="100%"
@@ -131,7 +127,7 @@ export function OrderTable({ order }: { order: OrderEmailData }): JSX.Element {
           <tr key={`${i}-${item.name}`}>
             <td style={cell}>{item.name}</td>
             <td style={cell}>{item.quantity}</td>
-            <td style={cell}>{formatAmount(item.totalMinor, symbol)}</td>
+            <td style={cell}>{formatMinor(item.totalMinor, priceFormat)}</td>
           </tr>
         ))}
       </tbody>
@@ -140,14 +136,14 @@ export function OrderTable({ order }: { order: OrderEmailData }): JSX.Element {
           <td style={cell} colSpan={2}>
             Subtotal:
           </td>
-          <td style={cell}>{formatAmount(order.subtotalMinor, symbol)}</td>
+          <td style={cell}>{formatMinor(order.subtotalMinor, priceFormat)}</td>
         </tr>
         {order.discountTotalMinor > 0 && (
           <tr>
             <td style={cell} colSpan={2}>
               Discount:
             </td>
-            <td style={cell}>-{formatAmount(order.discountTotalMinor, symbol)}</td>
+            <td style={cell}>-{formatMinor(order.discountTotalMinor, priceFormat)}</td>
           </tr>
         )}
         {order.shippingTotalMinor > 0 && (
@@ -155,7 +151,7 @@ export function OrderTable({ order }: { order: OrderEmailData }): JSX.Element {
             <td style={cell} colSpan={2}>
               Shipping:
             </td>
-            <td style={cell}>{formatAmount(order.shippingTotalMinor, symbol)}</td>
+            <td style={cell}>{formatMinor(order.shippingTotalMinor, priceFormat)}</td>
           </tr>
         )}
         {order.totalTaxMinor > 0 && (
@@ -163,14 +159,14 @@ export function OrderTable({ order }: { order: OrderEmailData }): JSX.Element {
             <td style={cell} colSpan={2}>
               Tax:
             </td>
-            <td style={cell}>{formatAmount(order.totalTaxMinor, symbol)}</td>
+            <td style={cell}>{formatMinor(order.totalTaxMinor, priceFormat)}</td>
           </tr>
         )}
         <tr>
           <td style={{ ...cell, fontWeight: 700 }} colSpan={2}>
             Total:
           </td>
-          <td style={{ ...cell, fontWeight: 700 }}>{formatAmount(order.totalMinor, symbol)}</td>
+          <td style={{ ...cell, fontWeight: 700 }}>{formatMinor(order.totalMinor, priceFormat)}</td>
         </tr>
         <tr>
           <td style={cell} colSpan={2}>

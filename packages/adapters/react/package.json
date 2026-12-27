@@ -17,6 +17,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
+  "dependencies": {
+    "@spacendigital/types": "workspace:*"
+  },
   "peerDependencies": {
     "react": "^18.3.1"
   },

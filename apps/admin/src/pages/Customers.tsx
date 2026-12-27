@@ -1,8 +1,10 @@
-import { Badge, EmptyState, Table, moneyString } from '@spacendigital/ui';
+import { Badge, EmptyState, Table } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type CustomerRow, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 export function CustomersPage() {
+  const { price } = useMoney();
   const customers = useQuery({
     queryKey: ['customers'],
     queryFn: () => api.get<CustomerRow[]>('/customers?per_page=50'),
@@ -23,7 +25,7 @@ export function CustomersPage() {
                   <Badge tone={c.role === 'admin' ? 'violet' : 'zinc'}>{c.role}</Badge>
                 </td>
                 <td className="px-3 py-2">{c.orderCount}</td>
-                <td className="px-3 py-2">{moneyString(c.totalSpent)}</td>
+                <td className="px-3 py-2">{price(c.totalSpent)}</td>
                 <td className="px-3 py-2 text-zinc-500">{c.dateCreated.slice(0, 10)}</td>
               </tr>
             ))}

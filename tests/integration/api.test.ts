@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { type DbConfig, createSpcndApp, mysql, postgres, sqlite } from 'spcnd-ecom';
+import {
+  type DbConfig,
+  REVIEWS_SERVICE,
+  createSpcndApp,
+  mysql,
+  postgres,
+  sqlite,
+} from 'spcnd-ecom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
@@ -93,7 +100,15 @@ for (const dialect of dialects) {
         headers.set('Authorization', `Bearer ${token}`);
         return call(path, { ...init, headers });
       };
-      return { app, call, admin };
+      /** The same, for JSON both ways. */
+      const api = async (method: string, path: string, body?: unknown) => {
+        const response = await admin(path, {
+          ...(body === undefined ? {} : post(body)),
+          method,
+        });
+        return { status: response.status, body: (await response.json()) as any };
+      };
+      return { app, call, admin, api };
     }
 
     it('rejects anonymous admin calls and serves public catalog reads', async () => {
@@ -145,6 +160,140 @@ for (const dialect of dialects) {
         (await admin(`/api/v1/products/${product.id}?force=true`, { method: 'DELETE' })).status,
       ).toBe(200);
       expect((await admin(`/api/v1/products/${product.id}`)).status).toBe(404);
+    });
+
+    it('sells one variation of a product with options, and counts its stock', async () => {
+      const { call, admin } = await boot();
+      const created = await admin(
+        '/api/v1/products',
+        post({
+          name: 'Tee',
+          regularPrice: '20.0000',
+          options: [
+            { name: 'Colour', values: ['Black', 'White'] },
+            { name: 'Size', values: ['S', 'L'] },
+          ],
+        }),
+      );
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()) as { id: number };
+      const wanted = { Colour: 'Black', Size: 'L' };
+      const change = await admin(
+        `/api/v1/products/${id}`,
+        put({
+          name: 'Nebula Tee',
+          variations: [
+            {
+              attributes: wanted,
+              regularPrice: '24.0000',
+              sku: 'TEE-B-L',
+              manageStock: 'yes',
+              stockQuantity: 1,
+            },
+          ],
+        }),
+      );
+      expect(await change.json()).toMatchObject({ type: 'variable', price: '20.0000' });
+
+      type Choice = { id: number; attributes: object; price: string; available: boolean };
+      const large = async () => {
+        const response = await call(`/api/v1/products/${id}/choices`);
+        const { variations } = (await response.json()) as { variations: Choice[] };
+        expect(variations).toHaveLength(4);
+        return variations[1] as Choice;
+      };
+      const choice = await large();
+      expect(choice).toMatchObject({ attributes: wanted, price: '24.0000', available: true });
+
+      const add = await call(
+        '/api/store/cart/items',
+        post({ productId: id, variationId: choice.id }),
+      );
+      expect(add.status).toBe(201);
+      const checkout = await call('/api/store/checkout', {
+        ...post({ billing: BILLING, paymentMethod: 'cod' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: add.headers.get('Set-Cookie')?.split(';')[0] ?? '',
+        },
+      });
+      const { orderId } = (await checkout.json()) as { orderId: number };
+      expect(await (await admin(`/api/v1/orders/${orderId}`)).json()).toMatchObject({
+        total: '24.0000',
+        items: [{ name: 'Nebula Tee (Colour: Black, Size: L)', variationId: choice.id }],
+      });
+      expect((await large()).available).toBe(false);
+      const list = (await (await call('/api/v1/products')).json()) as object[];
+      expect(list).toMatchObject([{ price: '20.0000', stockStatus: 'instock' }]);
+    });
+
+    it('saves everything about a product at once, and gives it back', async () => {
+      const { api } = await boot();
+      const made = await api('POST', '/api/v1/products-categories', { name: 'Apparel' });
+      const tops = await api('POST', '/api/v1/products-categories', {
+        name: 'Tops',
+        parentId: made.body.id,
+      });
+      const cap = await api('POST', '/api/v1/products', { name: 'Cap', regularPrice: '12' });
+      const fields = {
+        name: 'Tee',
+        regularPrice: '25',
+        weight: 0.22,
+        tagNames: ['Winter', 'winter', 'New in'],
+        categoryIds: [made.body.id, tops.body.id],
+        crosssellIds: [cap.body.id],
+        seoTitle: 'Heavy tee',
+        extraFields: [{ name: 'Care', value: 'Wash cold' }],
+      };
+      const { status, body: tee } = await api('POST', '/api/v1/products', fields);
+      expect(status, JSON.stringify(tee)).toBe(201);
+      const wanted = {
+        weight: 0.22,
+        tags: [{ name: 'Winter' }, { name: 'New in' }],
+        categories: [{ name: 'Apparel' }, { name: 'Tops' }],
+        crosssellIds: [cap.body.id],
+        seoTitle: 'Heavy tee',
+        extraFields: fields.extraFields,
+      };
+      expect(tee).toMatchObject(wanted);
+
+      const refused = await api('PUT', `/api/v1/products/${tee.id}`, { tagIds: [999] });
+      expect(refused).toMatchObject({ status: 400, body: { field: 'tagIds' } });
+      const cleared = await api('PUT', `/api/v1/products/${tee.id}`, { extraFields: [] });
+      expect(cleared.body).toMatchObject({ ...wanted, extraFields: [] });
+
+      await api('DELETE', `/api/v1/products-categories/${made.body.id}`);
+      expect((await api('GET', '/api/v1/products-categories')).body).toMatchObject([
+        { name: 'Tops', parentId: null, count: 1 },
+      ]);
+      expect((await api('GET', '/api/v1/products-tags')).body).toMatchObject([
+        { name: 'New in', count: 1 },
+        { name: 'Winter', count: 1 },
+      ]);
+    });
+
+    it('moderates a review, and the rating follows', async () => {
+      const { app, api } = await boot();
+      const { body: tee } = await api('POST', '/api/v1/products', { name: 'Tee' });
+      const reviews = app.core.container.resolve(REVIEWS_SERVICE);
+      const say = (rating: number) =>
+        reviews.create({
+          productId: tee.id,
+          rating,
+          content: 'Hm',
+          authorName: 'Ada',
+          authorEmail: 'ada@example.com',
+        });
+      await say(5);
+      const id = await say(2);
+      const rating = async () =>
+        (await api('GET', `/api/v1/products/${tee.id}`)).body.averageRating;
+      expect(await rating()).toBe(3.5);
+      await api('PUT', `/api/v1/products-reviews/${id}`, { status: 'spam' });
+      expect(await rating()).toBe(5);
+      const spam = await api('GET', `/api/v1/products-reviews?status=spam&product=${tee.id}`);
+      expect(spam.body).toMatchObject([{ id, rating: 2 }]);
+      expect((await api('DELETE', `/api/v1/products-reviews/${id}`)).status).toBe(200);
     });
 
     it('storefront checkout → admin completes → partial refund', async () => {

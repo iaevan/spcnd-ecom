@@ -8,15 +8,26 @@
 export { createSpcndApp, type SpcndApp, type SpcndAppConfig } from './app.js';
 
 export * from '@spacendigital/core';
-export { sqlite, postgres, mysql, migrate, rollback, runSeed } from '@spacendigital/db';
+export {
+  describeTables,
+  migrate,
+  mysql,
+  postgres,
+  rollback,
+  runSeed,
+  sqlite,
+} from '@spacendigital/db';
 export type { DbConfig, DbDialect, SeedData, SpcndDb } from '@spacendigital/db';
 export { defineSpcndPlugin, type SpcndPlugin } from '@spacendigital/plugin-system';
 export {
+  addRoutes,
   createApi,
   createRestV1,
   createRestV3,
+  createRouter,
   createWebhookRouter,
   requireStaff,
+  shopperOf,
   type CreateApiOptions,
 } from '@spacendigital/api';
 export {

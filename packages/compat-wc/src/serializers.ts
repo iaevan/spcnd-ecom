@@ -148,7 +148,7 @@ export function serializeProduct(
       date_created_gmt: wcDate(m.dateCreated),
       date_modified: wcDate(m.dateCreated),
       date_modified_gmt: wcDate(m.dateCreated),
-      src: m.url,
+      src: m.url.startsWith('/') ? `${ctx.storeUrl.replace(/\/+$/, '')}${m.url}` : m.url,
       name: m.name ?? '',
       alt: m.alt ?? '',
     })),

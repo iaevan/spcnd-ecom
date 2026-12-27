@@ -16,6 +16,7 @@
     "@spacendigital/api": "workspace:*",
     "@spacendigital/astro": "workspace:*",
     "@spacendigital/db": "workspace:*",
+    "@spacendigital/marketing": "workspace:*",
     "astro": "^7.5.3",
     "better-sqlite3": "^13.2.0",
     "hono": "^4.13.28",

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SpcndDb } from './types.js';
+import type { DbDialect, SpcndDb } from './types.js';
 
 const CREATE_MIGRATIONS_TABLE: Record<string, string> = {
   sqlite: `CREATE TABLE IF NOT EXISTS _migrations (
@@ -37,10 +37,17 @@ function splitStatements(script: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-function listMigrationFiles(dir: string): string[] {
+export interface MigrationFile {
+  /** File name without `.sql`, e.g. `0001_initial`. */
+  name: string;
+  sql: string;
+}
+
+function readMigrationFiles(dir: string): MigrationFile[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.sql') && !f.endsWith('.down.sql'))
-    .sort();
+    .sort()
+    .map((f) => ({ name: f.replace(/\.sql$/, ''), sql: readFileSync(join(dir, f), 'utf8') }));
 }
 
 async function appliedNames(db: SpcndDb): Promise<Set<string>> {
@@ -54,17 +61,32 @@ function nowValue(db: SpcndDb): string {
     : new Date().toISOString();
 }
 
+export interface MigrateOptions {
+  dir?: string;
+  /** Instead of `dir`, where there is no disk to read them from (Workers). */
+  files?: MigrationFile[];
+  /** Plugins that bring tables of their own. They come after the shop's, in this order. */
+  plugins?: { id: string; migrations?: Record<DbDialect, MigrationFile[]> }[];
+}
+
+/** Stands between a plugin's id and its file name, so that two plugins can both have a `0001`. */
+const OF_PLUGIN = ':';
+
 /** Apply all pending migrations. Returns the applied migration names. */
-export async function migrate(db: SpcndDb, opts: { dir?: string } = {}): Promise<string[]> {
-  const dir = opts.dir ?? defaultMigrationsDir(db.dialect);
+export async function migrate(db: SpcndDb, opts: MigrateOptions = {}): Promise<string[]> {
+  const files = opts.files ?? readMigrationFiles(opts.dir ?? defaultMigrationsDir(db.dialect));
+  const ofPlugins = (opts.plugins ?? []).flatMap(({ id, migrations }) =>
+    (migrations?.[db.dialect] ?? []).map(({ name, sql }) => ({
+      name: `${id}${OF_PLUGIN}${name}`,
+      sql,
+    })),
+  );
   await db.exec(CREATE_MIGRATIONS_TABLE[db.dialect] as string);
   const done = await appliedNames(db);
   const applied: string[] = [];
-  for (const file of listMigrationFiles(dir)) {
-    const name = file.replace(/\.sql$/, '');
+  for (const { name, sql } of [...files, ...ofPlugins]) {
     if (done.has(name)) continue;
-    const sqlScript = readFileSync(join(dir, file), 'utf8');
-    for (const statement of splitStatements(sqlScript)) {
+    for (const statement of splitStatements(sql)) {
       await db.exec(statement);
     }
     const placeholder = db.dialect === 'postgres' ? '($1, $2)' : '(?, ?)';
@@ -79,7 +101,7 @@ export async function migrate(db: SpcndDb, opts: { dir?: string } = {}): Promise
 
 /**
  * Roll back applied migrations down to (and keeping) migration number `to`.
- * Requires matching `NNNN_name.down.sql` files.
+ * Requires matching `NNNN_name.down.sql` files. Tables of plugins stay.
  */
 export async function rollback(
   db: SpcndDb,
@@ -91,6 +113,7 @@ export async function rollback(
   const done = [...(await appliedNames(db))].sort().reverse();
   const rolledBack: string[] = [];
   for (const name of done) {
+    if (name.includes(OF_PLUGIN)) continue;
     const num = Number.parseInt(name.slice(0, 4), 10);
     if (Number.isNaN(num) || num <= to) continue;
     const downFile = join(dir, `${name}.down.sql`);

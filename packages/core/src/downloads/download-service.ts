@@ -200,7 +200,12 @@ export class DownloadService {
     const method = await settings.getString('file_download_method');
     const key = this.adapterKey(fileUrl);
     if (method === 'force' && media?.stream && key) {
-      return { kind: 'stream', stream: await media.stream(key), fileName };
+      try {
+        return { kind: 'stream', stream: await media.stream(key), fileName };
+      } catch (error) {
+        // Not in our storage, so it's an address of the shop's own.
+        if (!(error instanceof NotFoundError)) throw error;
+      }
     }
     if (media?.getSignedUrl && key) {
       return { kind: 'redirect', url: await media.getSignedUrl(key, 60) };

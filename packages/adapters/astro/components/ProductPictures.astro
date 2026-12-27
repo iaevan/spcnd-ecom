@@ -1,0 +1,66 @@
+---
+import type { ProductDetails } from '@spacendigital/core';
+
+/**
+ * The pictures of a product: one large, the others to pick from. Choosing a
+ * colour in OptionPicker brings that colour's picture up.
+ */
+interface Props {
+  product: Pick<ProductDetails, 'name' | 'images'>;
+}
+const { product } = Astro.props;
+const { images } = product;
+---
+{images.length > 0 && (
+  <div class="spcnd-pictures">
+    {images.map((image, i) => (
+      <img
+        src={image.url}
+        alt={image.alt ?? product.name}
+        data-picture={image.id}
+        hidden={i > 0}
+        loading={i > 0 ? 'lazy' : 'eager'}
+      />
+    ))}
+    {images.length > 1 && (
+      <div class="spcnd-thumbs">
+        {images.map((image, i) => (
+          <button type="button" data-shows={image.id} aria-pressed={i === 0 ? 'true' : 'false'}>
+            <img src={image.url} alt={image.alt ?? `Picture ${i + 1}`} loading="lazy" />
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+)}
+<script>
+  function show(pictures: Element, id: string) {
+    if (!pictures.querySelector(`[data-picture="${id}"]`)) return;
+    for (const image of pictures.querySelectorAll<HTMLElement>('[data-picture]')) {
+      image.hidden = image.dataset.picture !== id;
+    }
+    for (const button of pictures.querySelectorAll<HTMLElement>('[data-shows]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.shows === id));
+    }
+  }
+  for (const pictures of document.querySelectorAll('.spcnd-pictures')) {
+    pictures.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLElement>('[data-shows]');
+      if (button?.dataset.shows) show(pictures, button.dataset.shows);
+    });
+    window.addEventListener('spcnd:variation-chosen', (event) => {
+      const { imageId } = (event as CustomEvent<{ imageId: number | null }>).detail;
+      if (imageId) show(pictures, String(imageId));
+    });
+  }
+</script>
+<style>
+  .spcnd-pictures { max-width: 480px; }
+  .spcnd-pictures > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #f4f4f5; }
+  .spcnd-pictures > img[hidden] { display: none; }
+  .spcnd-thumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+  .spcnd-thumbs button { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; }
+  .spcnd-thumbs button[aria-pressed='true'] { border-color: #18181b; }
+  .spcnd-thumbs button:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+  .spcnd-thumbs img { display: block; width: 60px; height: 60px; object-fit: cover; border-radius: 4px; }
+</style>

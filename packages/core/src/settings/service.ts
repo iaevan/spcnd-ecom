@@ -1,5 +1,7 @@
 import type { SpcndDb } from '@spacendigital/db';
+import type { PriceFormat } from '@spacendigital/types';
 import { eq } from 'drizzle-orm';
+import { currencySymbol } from '../i18n/currencies.js';
 import { SETTING_DEFINITIONS, type SettingKind } from './defaults.js';
 
 /**
@@ -154,6 +156,19 @@ export class SettingsService {
       state,
       postcode: await this.getString('store_postcode'),
       city: await this.getString('store_city'),
+    };
+  }
+
+  /** How the shop writes its prices, for `formatPrice` and `formatMinor`. */
+  async priceFormat(): Promise<PriceFormat> {
+    const currency = await this.getString('currency');
+    return {
+      currency,
+      symbol: currencySymbol(currency),
+      position: (await this.getString('currency_pos')) as PriceFormat['position'],
+      decimals: Math.max(0, await this.getInt('price_num_decimals')),
+      decimalSeparator: await this.getString('price_decimal_sep'),
+      thousandSeparator: await this.getString('price_thousand_sep'),
     };
   }
 

@@ -11,7 +11,7 @@ import {
   VALID_ORDER_STATUSES_FOR_PAYMENT,
   VALID_ORDER_STATUSES_FOR_PAYMENT_COMPLETE,
 } from '@spacendigital/types';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { CalculatedCart, CartService } from '../cart/cart-service.js';
 import {
   TotalsEngine,
@@ -75,7 +75,7 @@ import {
   findOpenGatewayRefund,
   lockOrder,
 } from './gateway-refunds.js';
-import { findShortage, holdStock, releaseHeldStock, stockNeeds } from './stock-holds.js';
+import { findShortage, holdStock, lockItems, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
   status?: OrderStatus;
@@ -244,7 +244,7 @@ export class OrderService {
     cart: CalculatedCart,
     input: CreateOrderInput & { resumeOrderId?: number },
   ): Promise<Order> {
-    const { db, bus, settings } = this.deps;
+    const { db, bus, customers, settings } = this.deps;
     const currency = input.currency ?? (await settings.getString('currency'));
     const status =
       input.status ??
@@ -263,6 +263,11 @@ export class OrderService {
 
     const created = await db.transaction(async (tx) => {
       const s = tx.schema;
+      // The order, then the customer, then the stock, as settle does, or two
+      // orders could each wait for something that the other one holds.
+      if (previous) await lockOrder(tx, previous.id);
+      if (input.customerId) await customers.lock(tx, input.customerId);
+      await lockItems(tx, cart.lines);
       // Returned, not thrown: nothing is written yet, and on SQLite a rollback
       // would also undo what other requests write on this connection meanwhile.
       const shortage = await findShortage(tx, needs, previous?.id);
@@ -575,6 +580,45 @@ export class OrderService {
   // --- Status machine ------------------------------------------------------
 
   /**
+   * Cancel the checkout orders nobody paid for within `hold_stock_minutes` (WC
+   * cancel_unpaid_orders); 0 keeps them all. Their stock hold is over by then.
+   * A payment that still comes in counts, as for any cancelled order.
+   */
+  async cancelUnpaid(): Promise<void> {
+    const { db, settings } = this.deps;
+    const minutes = await settings.getInt('hold_stock_minutes');
+    if (minutes <= 0) return;
+    const { orders } = db.schema;
+    const since = new Date(Date.now() - minutes * 60_000).toISOString();
+    const unpaid = await db.drizzle
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.status, 'pending'),
+          eq(orders.createdVia, 'checkout'),
+          lt(orders.dateModified, since),
+        ),
+      );
+    const failures: unknown[] = [];
+    for (const { id } of unpaid) {
+      try {
+        await db.transaction(async (tx) => {
+          // A payment coming in right now waits here, or shows in the status.
+          await lockOrder(tx, id);
+          if ((await this.get(id)).status !== 'pending') return;
+          await this.setStatus(id, 'cancelled', 'Nobody paid for it in time.');
+        });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `${failures.length} unpaid orders were not cancelled`);
+    }
+  }
+
+  /**
    * §2.3 — events fire in the exact documented order. Side-effect one-shots
    * (stock, sales, coupon counts) run guarded by order_events rows.
    */
@@ -583,44 +627,72 @@ export class OrderService {
     if (!ORDER_STATUSES.includes(to)) {
       throw new SpcndError(`Invalid order status "${to}"`, 'invalid_order_status');
     }
-    const order = await this.get(id);
-    const from = order.status;
-    if (from === to) return order;
+    const current = await this.get(id);
+    if (current.status === to) return current;
 
-    const patch: Partial<NewOrder> = { status: to, dateModified: nowIso() };
-    if (!order.datePaid && PAID_ORDER_STATUSES.includes(to)) patch.datePaid = nowIso();
-    if (!order.dateCompleted && to === 'completed') patch.dateCompleted = nowIso();
-    await db.drizzle.update(db.schema.orders).set(patch).where(eq(db.schema.orders.id, id));
-    const updated = await this.get(id);
+    const change = await db.transaction(async (tx) => {
+      // Checkout and a payment webhook can both get here; the second one waits
+      // and then finds nothing left to do.
+      await lockOrder(tx, id);
+      const order = await this.get(id);
+      const from = order.status;
+      if (from === to) return null;
+      const patch: Partial<NewOrder> = { status: to, dateModified: nowIso() };
+      if (!order.datePaid && PAID_ORDER_STATUSES.includes(to)) patch.datePaid = nowIso();
+      if (!order.dateCompleted && to === 'completed') patch.dateCompleted = nowIso();
+      await tx.drizzle.update(tx.schema.orders).set(patch).where(eq(tx.schema.orders.id, id));
+      if (!DRAFT_STATUSES.includes(from)) {
+        await this.addNote(
+          id,
+          note
+            ? `Order status changed from ${from} to ${to}. ${note}`
+            : `Order status changed from ${from} to ${to}.`,
+          'system',
+        );
+      }
+      await this.settle(tx, order, to);
+      return { from, updated: await this.get(id) };
+    });
+    if (!change) return this.get(id);
+    const { from, updated } = change;
 
+    // Announced once it is final: an email can't be taken back.
     await bus.emit(orderStatusEvent(to), { orderId: id, order: updated });
-    if (!DRAFT_STATUSES.includes(from)) {
-      await this.addNote(
-        id,
-        note
-          ? `Order status changed from ${from} to ${to}. ${note}`
-          : `Order status changed from ${from} to ${to}.`,
-        'system',
-      );
-    }
     await bus.emit(orderStatusTransitionEvent(from, to), { orderId: id, order: updated });
     await bus.emit(orderStatusChanged, { orderId: id, from, to, order: updated });
     if (VALID_ORDER_STATUSES_FOR_PAYMENT.includes(from) && PAID_ORDER_STATUSES.includes(to)) {
       await bus.emit(orderPaymentStatusChanged, { orderId: id, order: updated });
     }
     if (manual) await bus.emit(orderEditStatus, { orderId: id, status: to });
+    await bus.emit(orderUpdated, updated);
+    return this.get(id);
+  }
 
-    // WC's status-hooked side effects, idempotent via order_events.
+  /**
+   * What a status settles: stock, sales and coupon counts, each once per order
+   * (order_events). Runs in the transaction that writes the status. Apart from
+   * it, a failure in between left a paid order whose stock never went down, and
+   * a second payment webhook found nothing to do.
+   */
+  private async settle(tx: SpcndDb, { id, customerId }: Order, to: OrderStatus): Promise<void> {
+    if (customerId !== null) await this.deps.customers.lock(tx, customerId);
+    await lockItems(tx, await this.getItems(id, ['line_item']));
     if (STOCK_REDUCING_STATUSES.includes(to)) await this.maybeReduceStock(id);
     if (SALES_RECORDING_STATUSES.includes(to)) await this.maybeRecordSales(id);
     if (COUPON_COUNTING_STATUSES.includes(to)) await this.maybeRecordCouponUsage(id);
     if (to === 'cancelled' || to === 'failed') {
       await this.maybeRestoreStock(id);
-      await releaseHeldStock(db, id);
+      await releaseHeldStock(tx, id);
       await this.maybeReverseCouponUsage(id);
     }
-    await bus.emit(orderUpdated, updated);
-    return this.get(id);
+    await this.updateCustomerTotals(tx, customerId);
+  }
+
+  /** After anything that changes what one of a customer's orders adds to their total. */
+  private async updateCustomerTotals(tx: SpcndDb, customerId: number | null): Promise<void> {
+    if (customerId === null) return;
+    await this.deps.customers.updateTotalSpent(tx, customerId);
+    await this.deps.analytics?.syncCustomer(tx, customerId);
   }
 
   /** §2.4 payment_complete. Returns false when the status disallowed it. */
@@ -840,6 +912,7 @@ export class OrderService {
       const row = (await tx.drizzle.select().from(s.orders).where(eq(s.orders.id, id)))[0];
       if (!row) throw new NotFoundError('Order', id);
       if (this.deps.analytics) await this.deps.analytics.syncOrder(tx, id);
+      await this.updateCustomerTotals(tx, row.customerId);
       return row;
     });
 
@@ -975,7 +1048,7 @@ export class OrderService {
           .where(eq(s.productMetaLookup.productId, item.productId));
       }
       if (order.customerId) {
-        await this.deps.customers.recordOrderTotals(tx, order.customerId, order.total);
+        await this.deps.customers.recordOrder(tx, order.customerId);
       }
     });
   }
@@ -1129,6 +1202,8 @@ export class OrderService {
           lineItems: input.lineItems ?? [],
           dateCreated: nowIso(),
         });
+        await this.updateCustomerTotals(tx, order.customerId);
+        if (input.restock) await this.restock(tx, orderId, input.lineItems ?? []);
       }
       const rows = await tx.drizzle
         .select()
@@ -1141,21 +1216,6 @@ export class OrderService {
       return { refund: row, recordedBefore };
     });
     if (recordedBefore) return refund;
-
-    if (input.restock && input.lineItems?.length) {
-      const items = await this.getItems(orderId, ['line_item']);
-      const byId = new Map(items.map((i) => [i.id, i]));
-      for (const line of input.lineItems) {
-        const item = byId.get(line.orderItemId);
-        if (item?.productId && line.quantity > 0) {
-          await this.deps.products.restoreStock(
-            item.productId,
-            line.quantity,
-            item.variationId ?? undefined,
-          );
-        }
-      }
-    }
 
     await bus.emit(orderRefundCreated, { refund, order });
     const totalRefunded = alreadyRefunded + amountMinor;
@@ -1171,6 +1231,26 @@ export class OrderService {
       await bus.emit(orderPartiallyRefunded, { orderId, refundId: refund.id });
     }
     return refund;
+  }
+
+  private async restock(
+    tx: SpcndDb,
+    orderId: number,
+    lines: NonNullable<CreateRefundInput['lineItems']>,
+  ): Promise<void> {
+    const items = await this.getItems(orderId, ['line_item']);
+    await lockItems(tx, items);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const line of lines) {
+      const item = byId.get(line.orderItemId);
+      if (item?.productId && line.quantity > 0) {
+        await this.deps.products.restoreStock(
+          item.productId,
+          line.quantity,
+          item.variationId ?? undefined,
+        );
+      }
+    }
   }
 
   // --- Notes ---------------------------------------------------------------
@@ -1225,10 +1305,11 @@ export class OrderService {
 
   async delete(id: number): Promise<void> {
     const { db, bus } = this.deps;
-    await this.get(id);
+    const { customerId } = await this.get(id);
     await db.transaction(async (tx) => {
       if (this.deps.analytics) await this.deps.analytics.deleteOrder(tx, id);
       await tx.drizzle.delete(tx.schema.orders).where(eq(tx.schema.orders.id, id));
+      await this.updateCustomerTotals(tx, customerId);
     });
     await bus.emit(orderDeleted, { id });
   }

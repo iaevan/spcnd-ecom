@@ -6,9 +6,34 @@ import {
   randomString,
   randomToken,
   sha256Hex,
+  slugify,
   stableHash,
   timingSafeEqualStr,
 } from '../src/utils.js';
+
+describe('slugify', () => {
+  it.each([
+    ['T-Shirt’s & Co.', 't-shirt-s-co'],
+    ['Crème Brûlée', 'creme-brulee'],
+    // The vowel signs are marks, and the words mean something else without them.
+    ['লাল শার্ট', 'লাল-শার্ট'],
+    ['हिन्दी किताब', 'हिन्दी-किताब'],
+    ['قميص أحمر', 'قميص-أحمر'],
+    ['Йогурт', 'йогурт'],
+    ['한국 셔츠', '한국-셔츠'],
+    ['赤いシャツ', '赤いシャツ'],
+    ['❤️ Sale ⭐️', 'sale'],
+    ['★★★', ''],
+  ])('writes %s as %s', (name, slug) => {
+    expect(slugify(name)).toBe(slug.normalize('NFC'));
+  });
+
+  it('never cuts a letter in half', () => {
+    const slug = slugify('𠮷'.repeat(300));
+    expect([...slug]).toHaveLength(200);
+    expect(slug.isWellFormed()).toBe(true);
+  });
+});
 
 describe('utils — crypto helpers (S1)', () => {
   it('sha256Hex matches NIST FIPS 180-2 vectors', async () => {

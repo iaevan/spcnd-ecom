@@ -1,4 +1,5 @@
 import { defineEvent, defineFilter } from '@spacendigital/plugin-system';
+import type { SQL } from 'drizzle-orm';
 import type {
   Coupon,
   Customer,
@@ -226,6 +227,15 @@ export const resetPasswordNotification = defineEvent<{ customer: Customer; reset
   'customer.reset_password',
 );
 
+/** Whose data someone asked for. Without an account there is only the address. */
+export interface PersonalDataOwner {
+  /** In lower case. */
+  email: string;
+  customerId: number | null;
+}
+/** Someone's data has to go. The shop deletes nothing if a plugin can't delete its part. */
+export const personalDataErased = defineEvent<PersonalDataOwner>('personal_data.erased');
+
 // --- Coupons ---------------------------------------------------------------
 export const couponCreated = defineEvent<Coupon>('coupon.created');
 export const couponUpdated = defineEvent<Coupon>('coupon.updated');
@@ -347,6 +357,11 @@ export const filterApplyBaseTaxForLocalPickup = defineFilter<boolean, []>(
 export const filterLocalPickupMethods = defineFilter<string[], []>('shipping.local_pickup_methods');
 
 export const filterCouponIsValid = defineFilter<boolean, [Coupon, unknown]>('coupon.is_valid');
+/**
+ * Leave coupons out of the list, like those that a plugin makes by the thousand: add a
+ * condition on the coupons table. A search still finds them.
+ */
+export const filterCouponList = defineFilter<SQL[], []>('coupon.list');
 export const filterCouponErrorMessage = defineFilter<string, [number, Coupon | null]>(
   'coupon.error_message',
 );
@@ -424,6 +439,11 @@ export const filterGetPriceHtml = defineFilter<string, [Product]>('product.price
 export const filterProductIdBySku = defineFilter<number, [string]>('product.id_by_sku');
 export const filterFileDownloadPath = defineFilter<string, [number, string]>(
   'product.file_download_path',
+);
+
+/** Add what a plugin keeps about a person, under a name of its own. */
+export const filterPersonalData = defineFilter<Record<string, unknown[]>, [PersonalDataOwner]>(
+  'personal_data.export',
 );
 
 /** `product.get_{prop}` / `customer.get_{prop}` getter filter names. */

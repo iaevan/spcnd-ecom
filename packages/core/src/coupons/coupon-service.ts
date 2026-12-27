@@ -16,6 +16,7 @@ import {
   couponLoaded,
   couponUpdated,
   filterCouponIsValid,
+  filterCouponList,
 } from '../events.js';
 import type { SettingsService } from '../settings/service.js';
 import { nowIso, randomString } from '../utils.js';
@@ -88,10 +89,11 @@ export class CouponService {
     const perPage = Math.min(100, Math.max(1, query.perPage ?? 10));
     const where = query.search
       ? or(
-          like(s.coupons.code, `%${query.search}%`),
+          // Codes are kept in lower case, and shown in capitals.
+          like(s.coupons.code, `%${formatCouponCode(query.search)}%`),
           like(s.coupons.description, `%${query.search}%`),
         )
-      : undefined;
+      : and(...(await this.deps.bus.applyFilters(filterCouponList, [])));
     const base = db.drizzle.select().from(s.coupons);
     const rows = await (where ? base.where(where) : base)
       .orderBy(asc(s.coupons.id))

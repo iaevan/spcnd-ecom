@@ -1,0 +1,58 @@
+{
+  "name": "@spacendigital/marketing",
+  "version": "0.1.0",
+  "description": "Marketing for spcnd-ecom: an email list that people join and leave themselves",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./astro/*": "./astro/*"
+  },
+  "files": ["dist", "astro"],
+  "scripts": {
+    "client": "tsc -p tsconfig.client.json && node scripts/embed-client.mjs",
+    "build": "pnpm run client && tsc -p tsconfig.json",
+    "typecheck": "pnpm run client && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run client && vitest run"
+  },
+  "dependencies": {
+    "@spacendigital/api": "workspace:*",
+    "@spacendigital/core": "workspace:*",
+    "@spacendigital/db": "workspace:*",
+    "@spacendigital/plugin-system": "workspace:*",
+    "@spacendigital/types": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.28"
+  },
+  "peerDependencies": {
+    "react": "^18.3.1"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "jsdom": "^31.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "spcnd-ecom": "workspace:*",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}

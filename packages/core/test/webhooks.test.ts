@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MemoryQueueAdapter } from '../src/queue/memory-queue.js';
+import type { DbQueueAdapter } from '../src/queue/db-queue.js';
 import { hmacSha256Base64 } from '../src/utils.js';
 import {
   WEBHOOK_MAX_FAILURES,
@@ -30,7 +30,7 @@ async function setup(statuses: number[] = [200]) {
     siteUrl: 'https://shop.example',
     webhooks: { fetch: fn },
   });
-  const queue = core.queue as MemoryQueueAdapter;
+  const queue = core.queue as DbQueueAdapter;
   return { core, queue, calls };
 }
 

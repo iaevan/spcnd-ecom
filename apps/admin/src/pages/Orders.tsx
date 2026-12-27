@@ -1,8 +1,9 @@
-import { EmptyState, Select, StatusBadge, Table, moneyString } from '@spacendigital/ui';
+import { EmptyState, Select, StatusBadge, Table } from '@spacendigital/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type OrderRow, api } from '../api.js';
+import { useMoney } from '../money.js';
 
 const STATUSES = [
   '',
@@ -16,6 +17,7 @@ const STATUSES = [
 ];
 
 export function OrdersPage() {
+  const { price } = useMoney();
   const [status, setStatus] = useState('');
   const orders = useQuery({
     queryKey: ['orders', status],
@@ -55,7 +57,7 @@ export function OrdersPage() {
                 <td className="px-3 py-2">
                   <StatusBadge status={o.status} />
                 </td>
-                <td className="px-3 py-2 font-medium">{moneyString(o.total)}</td>
+                <td className="px-3 py-2 font-medium">{price(o.total, o.currency)}</td>
               </tr>
             ))}
           </Table>

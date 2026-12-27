@@ -1,5 +1,6 @@
 import { AUTH_SERVICE, type AuthService } from '@spacendigital/auth';
 import {
+  type CalculatedCart,
   type CheckoutData,
   PAYMENT_SERVICE,
   SessionCookieCodec,
@@ -12,7 +13,7 @@ import {
 import { PAYMENT_TOKENS, toPublicToken } from '@spacendigital/payments';
 import type { Context } from 'hono';
 import type { LoginThrottle } from './auth.js';
-import { type ApiEnv, createRouter } from './shared.js';
+import { type ApiEnv, type Shopper, createRouter } from './shared.js';
 
 /**
  * Session-cookie storefront routes (cart, checkout, customer login).
@@ -112,6 +113,16 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     return rest;
   }
 
+  // For the routes of plugins. Not before they ask: it can set a cookie.
+  app.use('*', async (c, next) => {
+    let shopper: Promise<Shopper> | undefined;
+    c.set('shopper', () => {
+      shopper ??= session(c).then(({ key, customerId }) => ({ cartId: key, customerId }));
+      return shopper;
+    });
+    await next();
+  });
+
   // --- Customer session -----------------------------------------------------
 
   app.get('/me', async (c) => {
@@ -210,8 +221,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
 
   app.get('/cart', async (c) => {
     const { key } = await session(c);
-    const calculated = await c.get('core').cart.calculate(key);
-    return c.json(serializeCart(calculated));
+    return c.json(await readCart(c.get('core'), key));
   });
 
   app.post('/cart/items', async (c) => {
@@ -224,8 +234,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
       variation?: Record<string, string>;
     };
     const key = await core.cart.addToCart(cartId, body);
-    const calculated = await core.cart.calculate(cartId);
-    return c.json({ key, cart: serializeCart(calculated) }, 201);
+    return c.json({ key, cart: await readCart(core, cartId) }, 201);
   });
 
   app.patch('/cart/items/:key', async (c) => {
@@ -233,14 +242,14 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     const { key: cartId } = await session(c);
     const body = (await c.req.json()) as { quantity: number };
     await core.cart.setQuantity(cartId, c.req.param('key'), body.quantity);
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   app.delete('/cart/items/:key', async (c) => {
     const core = c.get('core');
     const { key: cartId } = await session(c);
     await core.cart.removeItem(cartId, c.req.param('key'));
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   app.post('/cart/coupons', async (c) => {
@@ -248,17 +257,40 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     const { key: cartId } = await session(c);
     const body = (await c.req.json()) as { code: string };
     await core.cart.applyCoupon(cartId, body.code);
-    return c.json(serializeCart(await core.cart.calculate(cartId)), 201);
+    return c.json(await readCart(core, cartId), 201);
   });
 
   app.delete('/cart/coupons/:code', async (c) => {
     const core = c.get('core');
     const { key: cartId } = await session(c);
     await core.cart.removeCoupon(cartId, c.req.param('code'));
-    return c.json(serializeCart(await core.cart.calculate(cartId)));
+    return c.json(await readCart(core, cartId));
   });
 
   // --- Checkout ---------------------------------------------------------------
+
+  async function signedIn(core: SpcndCore, { customerId }: StoreSession) {
+    return customerId === null ? null : ((await core.customers.find(customerId)) ?? null);
+  }
+
+  /** What an order to this address would cost, and the ways to ship it there. */
+  app.post('/checkout/preview', async (c) => {
+    const core = c.get('core');
+    const current = await session(c);
+    const data = { billing: {}, ...((await c.req.json()) as Partial<CheckoutData>) };
+    const customer = await signedIn(core, current);
+    const { cart, shippingProblem } = await core.checkout.preview(current.key, data, customer);
+    return c.json({
+      ...(await cartJson(core, cart)),
+      shippingRates: cart.shippingRates.map(({ rateId, label, costMinor }) => ({
+        rateId,
+        label,
+        costMinor,
+      })),
+      shippingRateId: cart.totals.shipping[0]?.rateId ?? null,
+      shippingProblem,
+    });
+  });
 
   app.post('/checkout', async (c) => {
     const core = c.get('core');
@@ -267,10 +299,7 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     data.customerIpAddress =
       c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? data.customerIpAddress;
     data.customerUserAgent = c.req.header('user-agent') ?? data.customerUserAgent;
-    const sessionCustomer =
-      current.customerId !== null
-        ? ((await core.customers.find(current.customerId)) ?? null)
-        : null;
+    const sessionCustomer = await signedIn(core, current);
     const result = await core.checkout.processCheckout(current.key, data, sessionCustomer);
 
     // Account created at checkout (WC): sign the shopper in and email a link to
@@ -373,15 +402,18 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
   return app;
 }
 
-function serializeCart(
-  calculated: Awaited<ReturnType<import('@spacendigital/core').CartService['calculate']>>,
-) {
+async function readCart(core: SpcndCore, cartId: string) {
+  return cartJson(core, await core.cart.calculate(cartId));
+}
+
+async function cartJson(core: SpcndCore, calculated: CalculatedCart) {
   return {
     items: calculated.lines.map((line) => ({
       key: line.key,
       productId: line.productId,
       variationId: line.variationId,
       name: line.product.name,
+      variation: line.variation,
       quantity: line.quantity,
       unitPriceMinor: line.unitPriceMinor,
       totalMinor: line.totalMinor,
@@ -397,5 +429,6 @@ function serializeCart(
     },
     needsShipping: calculated.needsShipping,
     needsPayment: calculated.needsPayment,
+    currency: await core.settings.priceFormat(),
   };
 }

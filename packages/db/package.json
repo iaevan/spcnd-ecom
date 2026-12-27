@@ -9,6 +9,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "workerd": "./dist/workerd.js",
       "default": "./dist/index.js"
     },
     "./schema": {

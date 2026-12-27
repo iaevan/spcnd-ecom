@@ -10,7 +10,8 @@ import {
 } from '@spacendigital/compat-wc';
 import type { SpcndCore } from '@spacendigital/core';
 import type { Context } from 'hono';
-import { createRouter, intParam, pageQuery, setListHeaders } from './shared.js';
+import { assertMayDeleteAccount, assertMayEditAccount } from './accounts.js';
+import { type ApiEnv, createRouter, intParam, pageQuery, setListHeaders } from './shared.js';
 
 /**
  * /api/v3 — WC-shaped REST (spec §6.1): compat-wc serializers, X-WP-Total /
@@ -36,11 +37,16 @@ interface BatchBody {
 /** WC batch semantics: run each op, collect results per section. */
 function batchHandler(handlers: {
   create(core: SpcndCore, body: Record<string, unknown>): Promise<unknown>;
-  update(core: SpcndCore, id: number, body: Record<string, unknown>): Promise<unknown>;
-  delete(core: SpcndCore, id: number): Promise<unknown>;
+  update(
+    core: SpcndCore,
+    id: number,
+    body: Record<string, unknown>,
+    c: Context<ApiEnv>,
+  ): Promise<unknown>;
+  delete(core: SpcndCore, id: number, c: Context<ApiEnv>): Promise<unknown>;
 }) {
-  return async (c: Context) => {
-    const core = c.get('core') as SpcndCore;
+  return async (c: Context<ApiEnv>) => {
+    const core = c.get('core');
     const body = (await c.req.json()) as BatchBody;
     const result: { create: unknown[]; update: unknown[]; delete: unknown[] } = {
       create: [],
@@ -56,14 +62,14 @@ function batchHandler(handlers: {
     }
     for (const item of body.update ?? []) {
       try {
-        result.update.push(await handlers.update(core, item.id, item));
+        result.update.push(await handlers.update(core, item.id, item, c));
       } catch (error) {
         result.update.push({ id: item.id, error: (error as Error).message });
       }
     }
     for (const id of body.delete ?? []) {
       try {
-        result.delete.push(await handlers.delete(core, id));
+        result.delete.push(await handlers.delete(core, id, c));
       } catch (error) {
         result.delete.push({ id, error: (error as Error).message });
       }
@@ -276,7 +282,8 @@ export function createRestV3() {
           await core.customers.getAddress(customer.id, 'shipping'),
         );
       },
-      update: async (core, id, body) => {
+      update: async (core, id, body, c) => {
+        await assertMayEditAccount(c, id);
         const customer = await core.customers.update(id, {
           firstName: body.first_name as string,
           lastName: body.last_name as string,
@@ -287,7 +294,8 @@ export function createRestV3() {
           await core.customers.getAddress(customer.id, 'shipping'),
         );
       },
-      delete: async (core, id) => {
+      delete: async (core, id, c) => {
+        assertMayDeleteAccount(c);
         await core.customers.delete(id);
         return { id };
       },

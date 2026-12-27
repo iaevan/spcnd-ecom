@@ -1,54 +1,72 @@
+import type { Logger } from '../services/interfaces.js';
+import { type Schedule, readSchedule } from './schedule.js';
+
 /**
- * Runtime-agnostic scheduled-job registry (docs/EDGE_V2_HARDENING.md gap 6).
- * Jobs declare a name + cron schedule + run(); runners differ per platform:
- * Node can poll `runDue()` (or wire BullMQ repeatables), Workers dispatch
- * from a Cron Trigger `scheduled()` handler. No `setInterval` inside services.
+ * The jobs a shop does by itself. Each has a name, a schedule and `run()`.
+ * Nothing in here has a timer: a server calls `runDue()` every minute, and a
+ * Worker calls it from its Cron Trigger.
  */
 
 export interface ScheduledJob {
   /** Unique name, e.g. 'sessions.cleanup'. */
   name: string;
-  /** 5-field cron expression (documentation + v2 Cron Trigger source). */
+  /** When it runs, as a cron schedule of five fields in UTC: '0 3 * * *' is 3:00 every night. */
   schedule: string;
   run(): Promise<void>;
 }
 
+interface Entry {
+  job: ScheduledJob;
+  next: Schedule;
+  /** When it's due. A shop that just started doesn't know what it missed, so 0. */
+  due: number;
+  running: boolean;
+}
+
 export class ScheduledJobs {
-  private readonly jobs = new Map<string, ScheduledJob>();
-  private readonly lastRun = new Map<string, number>();
+  private readonly entries = new Map<string, Entry>();
+
+  constructor(private readonly log?: Logger) {}
 
   register(job: ScheduledJob): void {
-    this.jobs.set(job.name, job);
+    this.entries.set(job.name, { job, next: readSchedule(job.schedule), due: 0, running: false });
   }
 
   list(): ScheduledJob[] {
-    return [...this.jobs.values()];
+    return [...this.entries.values()].map((entry) => entry.job);
   }
 
   get(name: string): ScheduledJob | undefined {
-    return this.jobs.get(name);
+    return this.entries.get(name)?.job;
   }
 
+  /** Run a job now, whatever its schedule. What goes wrong in it is thrown. */
   async run(name: string): Promise<void> {
-    const job = this.jobs.get(name);
-    if (!job) throw new Error(`Unknown scheduled job "${name}"`);
-    await job.run();
-    this.lastRun.set(name, Date.now());
+    const entry = this.entries.get(name);
+    if (!entry) throw new Error(`Unknown scheduled job "${name}"`);
+    entry.due = entry.next(Date.now());
+    entry.running = true;
+    try {
+      await entry.job.run();
+    } finally {
+      entry.running = false;
+    }
   }
 
   /**
-   * Minimal dev runner: run every job whose `minIntervalMs` (coarse
-   * approximation of its cron cadence) has elapsed. Platform runners with
-   * real cron parsing replace this.
+   * Run every job whose time has come, and all of them the first time. A job
+   * that fails is written to the log and gets its next turn as usual, and one
+   * that is still busy isn't started again. Returns the names of those that ran.
    */
-  async runDue(minIntervalMs = 15 * 60 * 1000): Promise<string[]> {
+  async runDue(): Promise<string[]> {
     const ran: string[] = [];
-    const now = Date.now();
-    for (const job of this.jobs.values()) {
-      const last = this.lastRun.get(job.name) ?? 0;
-      if (now - last >= minIntervalMs) {
-        await this.run(job.name);
-        ran.push(job.name);
+    for (const [name, entry] of this.entries) {
+      if (entry.running || entry.due > Date.now()) continue;
+      try {
+        await this.run(name);
+        ran.push(name);
+      } catch (error) {
+        this.log?.error(`jobs: ${name} failed`, { error: String(error) });
       }
     }
     return ran;

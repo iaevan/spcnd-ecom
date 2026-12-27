@@ -8,10 +8,11 @@ const { store } = await getApp();
 const tag = await store.tagBySlug(Astro.params.slug ?? '');
 if (!tag) return new Response('Not found', { status: 404 });
 const result = await store.listProducts({ tagId: tag.id, perPage: 24 });
+const format = await store.priceFormat();
 ---
 <Base title={`#${tag.name} — spcnd demo store`}>
   <h1>#{tag.name}</h1>
   <div class="grid">
-    {result.items.map((product) => <ProductCard product={product} />)}
+    {result.items.map((product) => <ProductCard product={product} format={format} />)}
   </div>
 </Base>

@@ -13,12 +13,7 @@ import type { TypedBus } from '@spacendigital/plugin-system';
 import type { ApiKeyPermission, CustomerRole } from '@spacendigital/types';
 import { API_KEY_PERMISSIONS } from '@spacendigital/types';
 import { and, eq, inArray, lt } from 'drizzle-orm';
-import {
-  DEFAULT_PBKDF2_ITERATIONS,
-  hashPassword,
-  needsRehash,
-  verifyPassword,
-} from './passwords.js';
+import { type PasswordHasher, pbkdf2 } from './passwords.js';
 
 /**
  * The auth service (SECURITY_WORK S4):
@@ -44,6 +39,8 @@ export interface AuthServiceDeps {
   customers: CustomerService;
   /** PBKDF2 iterations for new hashes (tests may lower it). */
   passwordIterations?: number;
+  /** Replaces PBKDF2 altogether; `passwordIterations` is then ignored. */
+  passwords?: PasswordHasher;
   /** Login session lifetime; default 14 days (WC "remember me"). */
   sessionTtlSeconds?: number;
   /** Password-reset key lifetime; default 24 hours (WC). */
@@ -102,10 +99,10 @@ export class AuthService {
   /** Precomputed hash used to keep login timing uniform for unknown emails. */
   private dummyHash: Promise<string> | undefined;
 
-  constructor(private readonly deps: AuthServiceDeps) {}
+  readonly passwords: PasswordHasher;
 
-  private get iterations(): number {
-    return this.deps.passwordIterations ?? DEFAULT_PBKDF2_ITERATIONS;
+  constructor(private readonly deps: AuthServiceDeps) {
+    this.passwords = deps.passwords ?? pbkdf2(deps.passwordIterations);
   }
 
   private assertPassword(password: string): void {
@@ -142,7 +139,7 @@ export class AuthService {
         400,
       );
     }
-    const passwordHash = await hashPassword(input.password, this.iterations);
+    const passwordHash = await this.passwords.hash(input.password);
     const customer = await this.deps.customers.create({
       email: input.email,
       firstName: input.firstName,
@@ -155,13 +152,13 @@ export class AuthService {
 
   async setPassword(customerId: number, password: string): Promise<void> {
     this.assertPassword(password);
-    const passwordHash = await hashPassword(password, this.iterations);
+    const passwordHash = await this.passwords.hash(password);
     await this.deps.customers.update(customerId, { passwordHash });
   }
 
   async changePassword(customerId: number, current: string, next: string): Promise<void> {
     const customer = await this.deps.customers.get(customerId);
-    if (!(await verifyPassword(current, customer.passwordHash))) {
+    if (!(await this.passwords.verify(current, customer.passwordHash))) {
       throw new SpcndError('Your current password is incorrect.', 'incorrect_password', 400);
     }
     await this.setPassword(customerId, next);
@@ -172,14 +169,14 @@ export class AuthService {
   async authenticate(email: string, password: string): Promise<PublicCustomer | null> {
     const customer = await this.deps.customers.findByEmail(email ?? '');
     if (!customer || !customer.passwordHash) {
-      this.dummyHash ??= hashPassword('spcnd-dummy-password', this.iterations);
-      await verifyPassword(password ?? '', await this.dummyHash);
+      this.dummyHash ??= this.passwords.hash('spcnd-dummy-password');
+      await this.passwords.verify(password ?? '', await this.dummyHash);
       return null;
     }
-    if (!(await verifyPassword(password ?? '', customer.passwordHash))) return null;
-    if (needsRehash(customer.passwordHash, this.iterations)) {
+    if (!(await this.passwords.verify(password ?? '', customer.passwordHash))) return null;
+    if (this.passwords.needsRehash(customer.passwordHash)) {
       await this.deps.customers.update(customer.id, {
-        passwordHash: await hashPassword(password, this.iterations),
+        passwordHash: await this.passwords.hash(password),
       });
     }
     return toPublicCustomer(customer);

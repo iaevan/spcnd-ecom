@@ -35,3 +35,4 @@ export function createAdminHandler_(
 }
 
 export { createAdminHandler_ as createAdminHandler };
+export { localMedia, type LocalMediaOptions } from './local-media.js';

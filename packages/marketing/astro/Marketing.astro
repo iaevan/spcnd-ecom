@@ -1,0 +1,28 @@
+---
+import type { SpcndCore } from '@spacendigital/core';
+import { marketingHtml } from '@spacendigital/marketing';
+
+/** Goes in the layout, right after `<body>`. */
+interface Props {
+  core: SpcndCore;
+}
+const { core } = Astro.props;
+---
+<Fragment set:html={await marketingHtml(core, Astro.url.pathname)} />
+<script>
+  import { show, start } from '@spacendigital/marketing/client';
+
+  let page = new AbortController();
+  function visit() {
+    page.abort();
+    page = new AbortController();
+    start().catch(() => {});
+    if (document.querySelector('[data-spcnd-pop-ups]')) {
+      show('', location.pathname, page.signal).catch(() => {});
+    }
+  }
+  // A site with <ClientRouter /> says when a page is there, also for the first one.
+  if (document.querySelector('[name="astro-view-transitions-enabled"]')) {
+    document.addEventListener('astro:page-load', visit);
+  } else visit();
+</script>
