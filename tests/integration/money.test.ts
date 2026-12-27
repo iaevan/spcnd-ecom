@@ -149,6 +149,29 @@ for (const db of databases) {
       expect(await customersReport(read)).toMatchObject([{ totalSpendMinor: 50_0000 }]);
     });
 
+    it('counts the same orders in every report', async () => {
+      const { orders } = app.core;
+      const { mugs, redCap } = await sell();
+      // One was called off and one went back in full: what's left is the guest's mug.
+      await orders.setStatus(mugs, 'cancelled');
+      await orders.createRefund(redCap, { amount: '10.9500' });
+      const read = app.core.db;
+      expect(await revenueReport(read)).toMatchObject({ ordersCount: 1, netRevenueMinor: 19_9900 });
+      expect(await productsReport(read)).toMatchObject([
+        { name: 'Mug', itemsSold: 1, netRevenueMinor: 19_9900, ordersCount: 1 },
+      ]);
+      expect(await categoriesReport(read)).toMatchObject([
+        { name: 'Kitchen', itemsSold: 1, netRevenueMinor: 19_9900 },
+      ]);
+      expect(await variationsReport(read)).toEqual([]);
+      expect(await couponsReport(read)).toEqual([]);
+      expect(await taxesReport(read)).toMatchObject([{ ordersCount: 1, totalTaxMinor: 2_0000 }]);
+      // The ones that were called off, for whoever asks for them.
+      const cancelled = { statuses: ['cancelled'] };
+      expect(await productsReport(read, cancelled)).toMatchObject([{ name: 'Mug', itemsSold: 3 }]);
+      expect(await couponsReport(read, cancelled)).toMatchObject([{ code: 'ten' }]);
+    });
+
     it('compares prices as amounts, not as text', async () => {
       const { products } = app.core;
       await products.create({ name: 'Pin', regularPrice: '2.5000' });
