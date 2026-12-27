@@ -1,6 +1,7 @@
 import {
   createExecutionContext,
   evictDurableObject,
+  runDurableObjectAlarm,
   waitOnExecutionContext,
 } from 'cloudflare:test';
 import { hmacSha256Hex } from 'spcnd-ecom';
@@ -188,6 +189,26 @@ describe('the shop', () => {
       core.db.queryRaw('SELECT email, status FROM marketing_contacts'),
     );
     expect(people).toEqual([{ email, status: 'subscribed' }]);
+  });
+
+  it('has itself woken up to try an email again', async () => {
+    internet.mails.length = 0;
+    internet.refusedMails = 1;
+    const shop = newShop();
+    const start = Date.now();
+    const alarm = async () =>
+      ((await inside(shop, (_, { storage }) => storage.getAlarm())) ?? 0) - start;
+    await send(shop, '/api/store/marketing/signups', { email: 'ada@example.com' });
+    // The second try is two seconds later. Nobody visits meanwhile.
+    await expect.poll(alarm).toBeGreaterThan(1000);
+    expect(await alarm()).toBeLessThan(4000);
+    const woken = async () => {
+      await evictDurableObject(shop);
+      await runDurableObjectAlarm(shop);
+      return internet.mails;
+    };
+    await expect.poll(woken, { timeout: 5000, interval: 500 }).toHaveLength(1);
+    expect(await runDurableObjectAlarm(shop)).toBe(false);
   });
 
   it('runs its scheduled jobs', async () => {
