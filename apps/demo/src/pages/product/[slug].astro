@@ -24,6 +24,7 @@ for (const id of relatedIds) {
 <Base title={`${details.seoTitle || product.name} — spcnd demo store`} description={description}>
   <nav style="font-size: 0.85rem; color: #71717a;"><a href="/shop">Shop</a> / {product.name}</nav>
   <h1 data-testid="product-name">{product.name}</h1>
+  {details.brand && <p style="color: #52525b; font-size: 0.9rem;">{details.brand.name}</p>}
   <ProductPictures product={details} />
   <p>{product.shortDescription}</p>
   {choices ? (

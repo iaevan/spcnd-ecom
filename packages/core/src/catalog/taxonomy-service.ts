@@ -1,9 +1,10 @@
 import type { SpcndDb } from '@spacendigital/db';
 import type { CategoryDisplayType } from '@spacendigital/types';
 import { asc, eq, ne, sql } from 'drizzle-orm';
-import type { ProductCategory, ProductTag } from '../entities.js';
+import type { ProductBrand, ProductCategory, ProductTag } from '../entities.js';
 import { InvalidFieldError, NotFoundError } from '../errors.js';
 import { slugify } from '../utils.js';
+import { checkExist } from './links.js';
 
 export interface TagInput {
   name?: string;
@@ -12,19 +13,24 @@ export interface TagInput {
   description?: string;
 }
 
-export interface CategoryInput extends TagInput {
+export interface BrandInput extends TagInput {
+  /** Its picture or logo, from the shop's pictures. */
+  thumbnailId?: number | null;
+}
+
+export interface CategoryInput extends BrandInput {
   /** The category this one is inside; `null` puts it at the top. */
   parentId?: number | null;
   sortOrder?: number;
   displayType?: CategoryDisplayType;
 }
 
-/** How many products a category or a tag has. */
+/** How many products a category, a tag or a brand has. */
 export type Counted<T> = T & { count: number };
 
 const MAX_NAME = 200;
 
-/** Categories and tags. */
+/** Categories, tags and brands. */
 export class TaxonomyService {
   constructor(private readonly deps: { db: SpcndDb }) {}
 
@@ -58,6 +64,20 @@ export class TaxonomyService {
     return withCounts(rows, counts);
   }
 
+  /** Every brand with its number of products. */
+  async brands(count: 'published' | 'all' = 'all'): Promise<Counted<ProductBrand>[]> {
+    const { drizzle, schema: s } = this.deps.db;
+    const t = s.productBrands;
+    const rows = await drizzle.select().from(t).orderBy(asc(t.name), asc(t.id));
+    const counts = await drizzle
+      .select({ id: t.id, count: sql<number>`count(*)` })
+      .from(t)
+      .innerJoin(s.products, eq(s.products.brandId, t.id))
+      .where(this.counting(count))
+      .groupBy(t.id);
+    return withCounts(rows, counts);
+  }
+
   async createCategory(input: CategoryInput): Promise<ProductCategory> {
     return this.deps.db.transaction(async (tx) => {
       const t = tx.schema.productCategories;
@@ -65,11 +85,12 @@ export class TaxonomyService {
       const parentId = input.parentId ?? null;
       const all = await tx.drizzle.select().from(t);
       checkPlace(all, { name, parentId });
+      await checkThumbnail(tx, input);
       const slug = freeSlug(all, input.slug ?? name, 'category');
-      const { description = '', sortOrder = 0, displayType = 'default' } = input;
+      const { description = '', sortOrder = 0, displayType = 'default', thumbnailId } = input;
       await tx.drizzle
         .insert(t)
-        .values({ name, slug, description, parentId, sortOrder, displayType });
+        .values({ name, slug, description, parentId, sortOrder, displayType, thumbnailId });
       return (await tx.drizzle.select().from(t).where(eq(t.slug, slug)))[0] as ProductCategory;
     });
   }
@@ -83,6 +104,7 @@ export class TaxonomyService {
       const next = { ...current, ...given(input) };
       next.name = checkName(next.name);
       checkPlace(all, next);
+      await checkThumbnail(tx, input);
       if (input.slug !== undefined) next.slug = freeSlug(all, input.slug, 'category', id);
       await tx.drizzle.update(t).set(next).where(eq(t.id, id));
       return next;
@@ -105,7 +127,7 @@ export class TaxonomyService {
     return this.deps.db.transaction(async (tx) => {
       const name = checkName(input.name);
       const all = await tx.drizzle.select().from(tx.schema.productTags);
-      checkTagName(all, name);
+      checkOwnName(all, name, 'tag');
       return insertTag(tx, all, { ...input, name });
     });
   }
@@ -118,7 +140,7 @@ export class TaxonomyService {
       if (!current) throw new NotFoundError('Tag', id);
       const next = { ...current, ...given(input) };
       next.name = checkName(next.name);
-      checkTagName(all, next.name, id);
+      checkOwnName(all, next.name, 'tag', id);
       if (input.slug !== undefined) next.slug = freeSlug(all, input.slug, 'tag', id);
       await tx.drizzle.update(t).set(next).where(eq(t.id, id));
       return next;
@@ -132,6 +154,42 @@ export class TaxonomyService {
     if (!tag) throw new NotFoundError('Tag', id);
     await drizzle.delete(t).where(eq(t.id, id));
     return tag;
+  }
+
+  async createBrand(input: BrandInput): Promise<ProductBrand> {
+    return this.deps.db.transaction(async (tx) => {
+      const name = checkName(input.name);
+      const all = await tx.drizzle.select().from(tx.schema.productBrands);
+      checkOwnName(all, name, 'brand');
+      await checkThumbnail(tx, input);
+      return insertBrand(tx, all, { ...input, name });
+    });
+  }
+
+  async updateBrand(id: number, input: BrandInput): Promise<ProductBrand> {
+    return this.deps.db.transaction(async (tx) => {
+      const t = tx.schema.productBrands;
+      const all = await tx.drizzle.select().from(t);
+      const current = all.find((row) => row.id === id);
+      if (!current) throw new NotFoundError('Brand', id);
+      const next = { ...current, ...given(input) };
+      next.name = checkName(next.name);
+      checkOwnName(all, next.name, 'brand', id);
+      await checkThumbnail(tx, input);
+      if (input.slug !== undefined) next.slug = freeSlug(all, input.slug, 'brand', id);
+      await tx.drizzle.update(t).set(next).where(eq(t.id, id));
+      return next;
+    });
+  }
+
+  /** Its products stay, without a brand. */
+  async deleteBrand(id: number): Promise<ProductBrand> {
+    const { drizzle, schema } = this.deps.db;
+    const t = schema.productBrands;
+    const brand = (await drizzle.select().from(t).where(eq(t.id, id)))[0];
+    if (!brand) throw new NotFoundError('Brand', id);
+    await drizzle.delete(t).where(eq(t.id, id));
+    return brand;
   }
 
   private counting(count: 'published' | 'all') {
@@ -154,6 +212,30 @@ export async function tagIdsByName(tx: SpcndDb, names: string[]): Promise<number
     ids.add(tag.id);
   }
   return [...ids];
+}
+
+/** The id of the brand with this name, made when it isn't there yet. No name, no brand. */
+export async function brandIdByName(tx: SpcndDb, word: string): Promise<number | null> {
+  if (!word.trim()) return null;
+  const name = checkName(word, 'brandName');
+  const all = await tx.drizzle.select().from(tx.schema.productBrands);
+  const brand = all.find((row) => same(row.name, name)) ?? (await insertBrand(tx, all, { name }));
+  return brand.id;
+}
+
+async function insertBrand(
+  tx: SpcndDb,
+  all: ProductBrand[],
+  { name, slug: wanted, description = '', thumbnailId }: BrandInput & { name: string },
+): Promise<ProductBrand> {
+  const t = tx.schema.productBrands;
+  const slug = freeSlug(all, wanted ?? name, 'brand');
+  await tx.drizzle.insert(t).values({ name, slug, description, thumbnailId });
+  return (await tx.drizzle.select().from(t).where(eq(t.slug, slug)))[0] as ProductBrand;
+}
+
+async function checkThumbnail(tx: SpcndDb, { thumbnailId }: BrandInput): Promise<void> {
+  if (thumbnailId) await checkExist(tx, 'thumbnailId', tx.schema.media, [thumbnailId]);
 }
 
 async function insertTag(
@@ -185,9 +267,14 @@ function checkName(name: string | undefined, field = 'name'): string {
   return clean;
 }
 
-function checkTagName(all: ProductTag[], name: string, id?: number): void {
+function checkOwnName(
+  all: { id: number; name: string }[],
+  name: string,
+  kind: 'tag' | 'brand',
+  id?: number,
+): void {
   if (all.some((row) => row.id !== id && same(row.name, name))) {
-    throw new InvalidFieldError('name', `There is a tag called "${name}" already.`);
+    throw new InvalidFieldError('name', `There is a ${kind} called "${name}" already.`);
   }
 }
 

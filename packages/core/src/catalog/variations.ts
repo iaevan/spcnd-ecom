@@ -204,6 +204,8 @@ function startingPoint(product: Product, like: ProductVariation | undefined): Va
     virtual: from.virtual,
     downloadable: from.downloadable,
     taxStatus: from.taxStatus,
+    cost: like?.cost ?? null,
+    lowStockAmount: like?.lowStockAmount ?? null,
     manageStock: like?.manageStock ?? 'parent',
     // Its own count starts at nothing: the neighbour's stock isn't this one's.
     stockQuantity: like?.manageStock === 'yes' ? 0 : null,

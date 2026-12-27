@@ -11,9 +11,9 @@ import { type ApiEnv, createRouter, intParam, pageQuery, setListHeaders } from '
 import { jsonBody } from './fields.js';
 import { newProduct, productChanges, variationFields } from './product-fields.js';
 
-/** A product without what only staff may see: paid files, the note for buyers, the password. */
+/** Without what only staff may see: paid files, the note for buyers, the password, the cost. */
 function forShoppers<T extends Product>(product: T) {
-  const { downloads: _d, purchaseNote: _n, postPassword: _p, ...shown } = product;
+  const { downloads: _d, purchaseNote: _n, postPassword: _p, cost: _c, ...shown } = product;
   return shown;
 }
 
@@ -31,7 +31,7 @@ async function details(c: Context<ApiEnv>, product: Product) {
   };
 }
 
-function variationForShoppers({ downloads: _d, ...variation }: ProductVariation) {
+function variationForShoppers({ downloads: _d, cost: _c, ...variation }: ProductVariation) {
   return variation;
 }
 
@@ -67,6 +67,7 @@ export function catalogRoutes() {
       search: q.search,
       categoryId: q.category ? Number(q.category) : undefined,
       tagId: q.tag ? Number(q.tag) : undefined,
+      brandId: q.brand ? Number(q.brand) : undefined,
       featured: q.featured === undefined ? undefined : q.featured === 'true',
       onSale: q.on_sale === undefined ? undefined : q.on_sale === 'true',
       stockStatus: q.stock_status as ProductListQuery['stockStatus'],

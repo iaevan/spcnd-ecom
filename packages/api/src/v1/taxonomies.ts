@@ -1,9 +1,9 @@
 import { isStaff } from '../auth.js';
 import { createRouter, intParam } from '../shared.js';
 import { jsonBody } from './fields.js';
-import { categoryFields, tagFields } from './product-fields.js';
+import { brandFields, categoryFields, tagFields } from './product-fields.js';
 
-/** /api/v1 categories and tags. Reading is public; the counts leave drafts out for shoppers. */
+/** /api/v1 categories, tags and brands. Reading is public; the counts leave drafts out for shoppers. */
 export function taxonomyRoutes() {
   const app = createRouter();
 
@@ -33,6 +33,20 @@ export function taxonomyRoutes() {
   });
   app.delete('/products-tags/:id', async (c) =>
     c.json(await c.get('core').taxonomy.deleteTag(intParam(c, 'id'))),
+  );
+
+  app.get('/products-brands', async (c) =>
+    c.json(await c.get('core').taxonomy.brands(isStaff(c) ? 'all' : 'published')),
+  );
+  app.post('/products-brands', async (c) =>
+    c.json(await c.get('core').taxonomy.createBrand(brandFields(await jsonBody(c))), 201),
+  );
+  app.put('/products-brands/:id', async (c) => {
+    const changes = brandFields(await jsonBody(c));
+    return c.json(await c.get('core').taxonomy.updateBrand(intParam(c, 'id'), changes));
+  });
+  app.delete('/products-brands/:id', async (c) =>
+    c.json(await c.get('core').taxonomy.deleteBrand(intParam(c, 'id'))),
   );
 
   return app;

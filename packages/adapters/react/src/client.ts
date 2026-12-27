@@ -56,6 +56,7 @@ export interface StoreProduct {
   /** The cover. `client.pictureUrl` gives its whole address. */
   image: StorePicture | null;
   categories: { id: number; name: string; slug: string }[];
+  brand: { id: number; name: string; slug: string } | null;
 }
 
 export interface StorePicture {

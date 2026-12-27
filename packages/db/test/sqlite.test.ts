@@ -37,7 +37,12 @@ describe('sqlite migrations', () => {
   it('rolls back to 0 with down migrations', async () => {
     const db = await freshDb();
     const rolled = await rollback(db, 0);
-    expect(rolled).toEqual(['0003_sale_dates', '0002_search', '0001_initial']);
+    expect(rolled).toEqual([
+      '0004_product_extras',
+      '0003_sale_dates',
+      '0002_search',
+      '0001_initial',
+    ]);
     const tables = await db.queryRaw<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type='table' AND name = 'products'",
     );

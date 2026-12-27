@@ -68,6 +68,7 @@ const PUBLIC_V1_GET = [
   /^\/products(\/\d+(\/(variations|choices|related))?)?\/?$/,
   /^\/products-categories\/?$/,
   /^\/products-tags\/?$/,
+  /^\/products-brands\/?$/,
   /^\/products-reviews\/?$/,
   /^\/data\/(countries|currencies(\/current)?)\/?$/,
 ];

@@ -283,6 +283,11 @@ export async function createSpcndCore(config: SpcndCoreConfig): Promise<SpcndCor
     run: () => products.applySaleDates(),
   });
   jobs.register({
+    name: 'products.go-live',
+    schedule: '* * * * *',
+    run: () => products.goLive(),
+  });
+  jobs.register({
     name: 'orders.cancel-unpaid',
     schedule: '*/5 * * * *',
     run: () => orders.cancelUnpaid(),

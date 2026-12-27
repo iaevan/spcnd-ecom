@@ -24,6 +24,7 @@ export type {
   ProductTerm,
 } from './catalog/product-details.js';
 export {
+  type BrandInput,
   type CategoryInput,
   type Counted,
   type TagInput,

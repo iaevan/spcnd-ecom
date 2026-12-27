@@ -7,7 +7,7 @@ import {
   postgres,
   sqlite,
 } from 'spcnd-ecom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * End-to-end REST tests: the whole stack from `createSpcndApp` (migrations,
@@ -68,6 +68,7 @@ for (const dialect of dialects) {
       database = await freshDatabase(dialect);
     });
     afterEach(async () => {
+      vi.useRealTimers();
       await app?.close();
       app = undefined;
       await database.drop();
@@ -228,7 +229,7 @@ for (const dialect of dialects) {
     });
 
     it('saves everything about a product at once, and gives it back', async () => {
-      const { api } = await boot();
+      const { app, api } = await boot();
       const made = await api('POST', '/api/v1/products-categories', { name: 'Apparel' });
       const tops = await api('POST', '/api/v1/products-categories', {
         name: 'Tops',
@@ -244,6 +245,12 @@ for (const dialect of dialects) {
         crosssellIds: [cap.body.id],
         seoTitle: 'Heavy tee',
         extraFields: [{ name: 'Care', value: 'Wash cold' }],
+        cost: '9.75',
+        brandName: 'Aarong',
+        originCountry: 'BD',
+        customsCode: '6109.10',
+        status: 'draft',
+        publishAt: new Date(Date.now() + 60_000).toISOString(),
       };
       const { status, body: tee } = await api('POST', '/api/v1/products', fields);
       expect(status, JSON.stringify(tee)).toBe(201);
@@ -254,13 +261,26 @@ for (const dialect of dialects) {
         crosssellIds: [cap.body.id],
         seoTitle: 'Heavy tee',
         extraFields: fields.extraFields,
+        cost: '9.7500',
+        brand: { name: 'Aarong', slug: 'aarong' },
+        originCountry: 'BD',
+        customsCode: '6109.10',
       };
-      expect(tee).toMatchObject(wanted);
+      expect(tee).toMatchObject({ ...wanted, publishAt: fields.publishAt });
 
       const refused = await api('PUT', `/api/v1/products/${tee.id}`, { tagIds: [999] });
       expect(refused).toMatchObject({ status: 400, body: { field: 'tagIds' } });
       const cleared = await api('PUT', `/api/v1/products/${tee.id}`, { extraFields: [] });
       expect(cleared.body).toMatchObject({ ...wanted, extraFields: [] });
+
+      const statusNow = async () => {
+        await app.core.jobs.run('products.go-live');
+        return (await api('GET', `/api/v1/products/${tee.id}`)).body.status;
+      };
+      expect(await statusNow()).toBe('draft');
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      expect(await statusNow()).toBe('publish');
+      vi.useRealTimers();
 
       await api('DELETE', `/api/v1/products-categories/${made.body.id}`);
       expect((await api('GET', '/api/v1/products-categories')).body).toMatchObject([

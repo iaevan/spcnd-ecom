@@ -17,7 +17,12 @@ type JsonLd = Record<string, unknown>;
 export function productJsonLd(
   product: Product,
   ctx: JsonLdContext,
-  opts: { variations?: ProductVariation[]; reviews?: Review[]; imageUrls?: string[] } = {},
+  opts: {
+    variations?: ProductVariation[];
+    reviews?: Review[];
+    imageUrls?: string[];
+    brand?: string;
+  } = {},
 ): JsonLd {
   const url = `${trimSlash(ctx.storeUrl)}/product/${product.slug}/`;
   const base: JsonLd = {
@@ -30,6 +35,7 @@ export function productJsonLd(
   };
   if (product.sku) base.sku = product.sku;
   if (product.globalUniqueId) base.gtin = product.globalUniqueId;
+  if (opts.brand) base.brand = { '@type': 'Brand', name: opts.brand };
   if (opts.imageUrls?.length) base.image = opts.imageUrls;
 
   const variations = opts.variations ?? [];

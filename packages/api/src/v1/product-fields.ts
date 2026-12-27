@@ -1,4 +1,6 @@
 import {
+  type BrandInput,
+  COUNTRIES,
   type CategoryInput,
   type CreateProductInput,
   InvalidFieldError,
@@ -36,7 +38,7 @@ import {
   valuesByName,
 } from './fields.js';
 
-/** What the REST API lets staff set on a product, a variation, a category and a tag. */
+/** What the REST API lets staff set on a product, a variation, a category, a tag and a brand. */
 
 const size = optional(number({ min: 0 }));
 const downloads = list(
@@ -50,11 +52,26 @@ const extraName: Reader = (value, field) => {
   throw new InvalidFieldError(field, `"${field}" can't have a name that starts with "_".`);
 };
 
+const country: Reader = (value, field) => {
+  const code = String(value).toUpperCase();
+  if (Object.hasOwn(COUNTRIES, code)) return code;
+  throw new InvalidFieldError(field, `"${field}" has to be a country's two letters, like BD.`);
+};
+
+/** The number customs go by. The first six digits mean the same all over the world. */
+const customsCode: Reader = (value, field) => {
+  if (typeof value === 'string' && /^\d{4}[\d.]{2,14}$/.test(value)) return value;
+  throw new InvalidFieldError(field, `"${field}" has to be a customs number like 6109.10.`);
+};
+
 /** Fields that a product and a variation have in common. */
 const SHARED: Rules = {
   id: readOnly,
   price: readOnly,
   sku: optional(text(100)),
+  globalUniqueId: optional(text(100)),
+  cost: optional(price),
+  lowStockAmount: optional(number({ min: 0, whole: true })),
   regularPrice: optional(price),
   salePrice: optional(price),
   dateOnSaleFrom: optional(date),
@@ -102,15 +119,16 @@ const PRODUCT: Rules = {
   name: name(500),
   slug: text(500),
   shortDescription: text(),
-  globalUniqueId: optional(text(100)),
   status: oneOf(PRODUCT_STATUSES),
   catalogVisibility: oneOf(CATALOG_VISIBILITIES),
   featured: flag,
   manageStock: flag,
   backorders: oneOf(BACKORDER_MODES),
-  lowStockAmount: optional(number({ min: 0, whole: true })),
   soldIndividually: flag,
   purchaseNote: text(),
+  originCountry: optional(country),
+  customsCode: optional(customsCode),
+  publishAt: optional(date),
   menuOrder: number({ whole: true }),
   postPassword: optional(text(255)),
   reviewsAllowed: flag,
@@ -136,6 +154,8 @@ const PRODUCT: Rules = {
   categoryIds: list(id),
   tagIds: list(id),
   tagNames: list(name(200)),
+  brandId: optional(id),
+  brandName: optional(name(200)),
   upsellIds: list(id),
   crosssellIds: list(id),
   groupedIds: list(id),
@@ -155,6 +175,7 @@ const PRODUCT: Rules = {
   ratingCounts: readOnly,
   image: readOnly,
   images: readOnly,
+  brand: readOnly,
   categories: readOnly,
   tags: readOnly,
 };
@@ -181,13 +202,15 @@ const TAG: Rules = {
   description: text(),
 };
 
+const BRAND: Rules = { ...TAG, thumbnailId: optional(id) };
+
 const CATEGORY: Rules = {
-  ...TAG,
+  ...BRAND,
   parentId: optional(id),
   sortOrder: number({ whole: true }),
   displayType: oneOf(CATEGORY_DISPLAY_TYPES),
-  thumbnailId: readOnly,
 };
 
 export const categoryFields = (body: Body): CategoryInput => readFields(body, CATEGORY);
 export const tagFields = (body: Body): TagInput => readFields(body, TAG);
+export const brandFields = (body: Body): BrandInput => readFields(body, BRAND);
