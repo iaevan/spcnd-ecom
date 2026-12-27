@@ -3,8 +3,8 @@ import { act, createElement } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { start } from '../src/client/index.js';
-import { signUpForm } from '../src/index.js';
-import { SignUpForm } from '../src/react.js';
+import { checkoutTick, signUpForm } from '../src/index.js';
+import { CheckoutTick, SignUpForm } from '../src/react.js';
 import { openShop } from './shop.js';
 
 describe('the form in React, and with only a script', () => {
@@ -41,6 +41,26 @@ describe('the form in React, and with only a script', () => {
     server.querySelector('form')?.setAttribute('novalidate', '');
     expect(react?.innerHTML).toBe(server.innerHTML);
     expect(script?.innerHTML).toBe(server.innerHTML);
+  });
+
+  it('is joined by the box for checkout, the same everywhere and never ticked', async () => {
+    await shop.staff('PUT', '/settings', { words: { checkoutTick: 'News from {shop}? <b>' } });
+    document.body.append(
+      Object.assign(document.createElement('form'), { innerHTML: '<div data-spcnd-tick></div>' }),
+    );
+    act(() => root.render(createElement(CheckoutTick)));
+    await start();
+    const [react, script] = document.querySelectorAll('[data-spcnd-tick]');
+    await vi.waitFor(() => expect(react?.innerHTML).toContain('<input'));
+    const server = document.createElement('div');
+    server.innerHTML = await checkoutTick(shop.core);
+    expect(server.querySelector('label')?.textContent).toBe('News from Tea $& Co <3? <b>');
+    expect(react?.innerHTML).toBe(server.innerHTML);
+    expect(script?.innerHTML).toBe(server.innerHTML);
+    const form = script?.closest('form') as HTMLFormElement;
+    expect(new FormData(form).get('marketing')).toBeNull();
+    form.querySelector('label')?.click();
+    expect(new FormData(form).get('marketing')).toBe('yes');
   });
 
   it('says what went wrong, and then hands over the code', async () => {

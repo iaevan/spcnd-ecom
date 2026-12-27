@@ -32,7 +32,13 @@ test('guest buys the Nebula Tee with a coupon via COD', async ({ page, request }
   // What it comes to is there before the order is: 22.50 + 5.00 shipping, and 7.25% tax on both.
   await expect(page.getByTestId('checkout-shipping')).toContainText('Flat rate');
   await expect(page.getByTestId('checkout-total')).toHaveText('$29.49');
+  // Nobody gets on the list by not looking.
+  const tick = page.getByRole('checkbox', { name: /Email me offers and news/ });
+  await expect(tick).not.toBeChecked();
+  await tick.check();
+  const ordering = page.waitForRequest('**/api/store/checkout');
   await page.getByTestId('place-order').click();
+  expect((await ordering).postDataJSON().marketing).toBe('yes');
 
   // Thank-you page with the order number.
   await page.waitForURL('**/thank-you**');

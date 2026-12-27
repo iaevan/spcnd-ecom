@@ -1,10 +1,11 @@
 ---
 import { formatMinor, formatVariation, type PriceFormat } from '@spacendigital/astro';
+import CheckoutTick from '@spacendigital/marketing/astro/CheckoutTick.astro';
 import Base from '../layouts/Base.astro';
 import { getApp } from '../lib/app.js';
 
 export const prerender = false;
-const { api, store } = await getApp();
+const { api, core, store } = await getApp();
 interface StoreCart {
   items: {
     key: string;
@@ -52,6 +53,7 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
         <label>Phone <input name="phone" /></label>
       </div>
       <label>Email <input name="email" type="email" required data-testid="billing-email" /></label>
+      <CheckoutTick core={core} />
       <label>Order note <input name="customerNote" /></label>
 
       <h2 style="font-size: 1rem;">Payment</h2>
@@ -197,7 +199,7 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
     /** Nobody can order while the total on the page may be an old one. */
     function updateSoon(event?: Event) {
       const { name } = (event?.target ?? {}) as HTMLInputElement;
-      if (['paymentMethod', 'customerNote', 'phone'].includes(name)) return;
+      if (['paymentMethod', 'customerNote', 'phone', 'marketing'].includes(name)) return;
       showError('');
       button.disabled = true;
       // An answer that's still on its way is out of date now.
@@ -218,6 +220,7 @@ const gateways = await store.fetchWithSession<{ id: string; title: string; descr
         totalMinor: shown?.totals.totalMinor,
         paymentMethod: String(values.get('paymentMethod') ?? ''),
         customerNote: String(values.get('customerNote') ?? '') || undefined,
+        marketing: values.get('marketing') ?? undefined,
       });
       const body = await response.json();
       if (!response.ok) {

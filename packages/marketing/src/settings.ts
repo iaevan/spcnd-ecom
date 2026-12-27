@@ -38,6 +38,17 @@ export const DEFAULT_WORDS = {
   codeInCart: "It's in your cart already.",
   codeEnter: 'Enter it at checkout.',
 
+  welcomeSubject: 'Welcome to {shop}',
+  welcomeText: "Thank you for signing up. You'll hear from us when there's something new.",
+  welcomeButton: 'Go to the shop',
+  /** Under every email that goes to the list. */
+  why: 'You get this because you signed up for emails from {shop}.',
+  leaveLink: 'Stop getting these emails',
+
+  /** Beside the box to tick at checkout, and kept as what they agreed to. */
+  checkoutTick:
+    'Email me offers and news from {shop}, about twice a month. I can leave at any time.',
+
   leaveQuestion: 'Do you want to stop getting offers and news from {shop}?',
   leaveButton: 'Yes, take me off the list',
   left: "You're off the list, and won't get any more offers or news.",
@@ -50,6 +61,8 @@ export type Words = typeof DEFAULT_WORDS;
 export interface MarketingSettings {
   /** Whether people have to press a button in an email before they are on the list. */
   confirm: boolean;
+  /** Whether new subscribers get an email with their code. */
+  welcome: boolean;
   /** For how long something stays away that a visitor closed. 0 is until they close the tab. */
   rememberDays: number;
   /** Pages that never get a pop-up. */
@@ -89,8 +102,14 @@ export class MarketingSettingsStore {
   constructor(private readonly settings: SettingsService) {}
 
   async get(): Promise<MarketingSettings> {
-    const { confirm = true, rememberDays = 30, quietPages = QUIET, words } = await this.changes();
-    return { confirm, rememberDays, quietPages, words: { ...DEFAULT_WORDS, ...words } };
+    const {
+      confirm = true,
+      welcome = true,
+      rememberDays = 30,
+      quietPages = QUIET,
+      words,
+    } = await this.changes();
+    return { confirm, welcome, rememberDays, quietPages, words: { ...DEFAULT_WORDS, ...words } };
   }
 
   /** The words as they are shown, with the name of the shop in them. */
@@ -105,13 +124,17 @@ export class MarketingSettingsStore {
   /** Changes only what is given. An empty text brings back the one that came with the package. */
   async save(input: {
     confirm?: unknown;
+    welcome?: unknown;
     rememberDays?: unknown;
     quietPages?: unknown;
     words?: unknown;
   }): Promise<MarketingSettings> {
-    const { confirm, rememberDays, quietPages, words = {} } = input;
+    const { confirm, welcome, rememberDays, quietPages, words = {} } = input;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       throw wrong('confirm is true or false.');
+    }
+    if (welcome !== undefined && typeof welcome !== 'boolean') {
+      throw wrong('welcome is true or false.');
     }
     if (rememberDays !== undefined && !isDays(rememberDays)) {
       throw wrong('rememberDays is a whole number from 0 to 365.');
@@ -139,6 +162,7 @@ export class MarketingSettingsStore {
     }
     await this.settings.set(KEY, {
       confirm: confirm ?? saved.confirm,
+      welcome: welcome ?? saved.welcome,
       rememberDays: rememberDays ?? saved.rememberDays,
       quietPages: quietPages ?? saved.quietPages,
       words: all,

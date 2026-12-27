@@ -1,5 +1,5 @@
 import { MarketingPlugin } from '@spacendigital/marketing';
-import { AUTH_SERVICE, type EmailMessage, createSpcndApp } from 'spcnd-ecom';
+import { AUTH_SERVICE, type EmailMessage, QUEUE_ADAPTER, createSpcndApp } from 'spcnd-ecom';
 import { expect, vi } from 'vitest';
 import { type Database, freshDatabase } from './databases.js';
 
@@ -9,7 +9,7 @@ const SHOP = 'https://shop.test';
 export async function openMarketingShop(kind: Database) {
   const database = await freshDatabase(kind);
   const mails: EmailMessage[] = [];
-  const sender = { refuse: 0 };
+  const sender: { refuse: number; before?: (mail: EmailMessage) => void } = { refuse: 0 };
   const app = await createSpcndApp({
     db: database.config,
     secret: 'marketing-secret-0123456789',
@@ -17,6 +17,7 @@ export async function openMarketingShop(kind: Database) {
     marketingEmail: {
       send: async (mail) => {
         if (sender.refuse-- > 0) throw new Error('Try again later');
+        sender.before?.(mail);
         mails.push(mail);
       },
     },
@@ -26,9 +27,10 @@ export async function openMarketingShop(kind: Database) {
   await app.core.settings.set('store_name', 'Tea & Co');
   await app.core.settings.set('store_url', `${SHOP}/`);
 
-  /** Until nothing waits in the queue. */
+  /** Until nothing waits in the queue. One job can leave another behind. */
   const quiet = () =>
     vi.waitFor(async () => {
+      await app.core.container.resolve(QUEUE_ADAPTER).runPending?.();
       const jobs = await app.core.db.drizzle.select().from(app.core.db.schema.queueJobs);
       expect(jobs).toEqual([]);
     }, 10_000);

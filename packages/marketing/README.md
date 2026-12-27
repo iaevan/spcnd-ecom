@@ -171,6 +171,43 @@ to after refunds. It counts the same orders as the shop's reports, and can't cou
 display and bought without a code. The codes don't show up in the shop's list of coupons, only when
 someone searches for one.
 
+## The welcome email
+
+Whoever joins gets one email with their code, how long it works, and a way out. Nobody gets it twice, also
+not after leaving and coming back. The owner can change its words, or switch it off (`welcome`).
+
+**It needs the shop's postal address,** because American law wants one in every advertising email. Fill in
+`store_address` and `store_city` in the shop's settings. Until then no advertising goes out, and
+`postalAddress` in `GET /settings` is `null`.
+
+When the mail service refuses an email, it's tried again. When nobody knows whether it went out, it isn't:
+one email too few is better than the same one twice. Resend also gets a key that stops a repeat. A
+transport of your own should throw `EmailRefusedError` when an email certainly didn't go out.
+
+## At checkout
+
+A box to tick, never ticked beforehand. Put it in the form for ordering:
+
+```astro
+---
+import CheckoutTick from '@spacendigital/marketing/astro/CheckoutTick.astro';
+---
+<CheckoutTick core={app.core} />
+```
+
+```tsx
+import { CheckoutTick } from '@spacendigital/marketing/react';
+
+<CheckoutTick />
+```
+
+```html
+<div data-spcnd-tick></div>
+```
+
+The form then has a field `marketing`. Send it along to `POST /api/store/checkout`, as `"yes"` or `true`.
+They get the same email to confirm as from a form, and nobody who is on the list already gets one.
+
 ## How someone gets off it
 
 Every email has the two headers that give Gmail and Yahoo a button of their own. That button, and the
@@ -189,10 +226,10 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 | For staff, under `/api/v1/marketing` | |
 | --- | --- |
 | `GET /people` | The list, newest first: `status`, `search`, `page`, `per_page` |
-| `GET /people/{id}` | One person, with everything they agreed to and their codes |
+| `GET /people/{id}` | One person, with everything they agreed to, their codes and the emails they got |
 | `POST /people/{id}/leave` | Take someone off |
 | `GET`, `POST /displays`, and `GET`, `PUT`, `DELETE /displays/{id}` | What the shop shows, with what its codes sold |
-| `GET`, `PUT /settings` | `confirm`, `rememberDays`, `quietPages`, and `words`: every text that a shopper reads |
+| `GET`, `PUT /settings` | `confirm`, `welcome`, `rememberDays`, `quietPages`, and `words`: every text that a shopper reads |
 
 A visitor can send ten sign-ups in ten minutes. That needs `x-forwarded-for`, which the server in front
 of the shop sets. Without it there is no such limit, only the three emails a day for each address.

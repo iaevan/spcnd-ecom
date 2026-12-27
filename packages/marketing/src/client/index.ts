@@ -7,6 +7,8 @@ import type { Display } from './over.js';
 
 interface Shown {
   css: string;
+  /** The box to tick at checkout. */
+  tick: string;
   displays: Display[];
 }
 interface Answer {
@@ -16,7 +18,8 @@ interface Answer {
 
 const API = '/api/store/marketing';
 const FORM = 'form[data-spcnd-sign-up]';
-const PLACE = '[data-spcnd-form]';
+const TICK = '[data-spcnd-tick]';
+const PLACE = `[data-spcnd-form],${TICK}`;
 const CLOSABLE = '[data-spcnd-closable]';
 const BAR = '.spcnd-m-bar';
 /** What the browser remembers a closed display by. */
@@ -35,8 +38,8 @@ function shown(base: string): Promise<Shown> {
 
 /**
  * Takes over the forms and the bar in this part of the page, and fills
- * `<div data-spcnd-form="footer">` with the form that the shop shows there now. `base` is
- * where the shop's API lives.
+ * `<div data-spcnd-form="footer">` with the form that the shop shows there now, and
+ * `<div data-spcnd-tick>` with the box to tick at checkout. `base` is where the shop's API lives.
  */
 export async function start(root: ParentNode = document, base = ''): Promise<void> {
   const within = (selector: string) => {
@@ -48,13 +51,14 @@ export async function start(root: ParentNode = document, base = ''): Promise<voi
 
   const places = within(PLACE).filter((place) => !place.firstChild);
   if (!places.length) return;
-  const { css, displays } = await shown(base);
+  const { css, tick, displays } = await shown(base);
   for (const place of places) {
     const form = displays.find(
       (one) => one.kind === 'form' && one.place === place.dataset.spcndForm,
     );
-    if (!form) continue;
-    place.innerHTML = `<style>${css}</style>${form.html}`;
+    const html = place.matches(TICK) ? tick : form?.html;
+    if (!html) continue;
+    place.innerHTML = `<style>${css}</style>${html}`;
     await start(place, base);
   }
 }

@@ -1,4 +1,9 @@
-import type { EmailMessage, EmailTransport, Logger } from '@spacendigital/core';
+import {
+  type EmailMessage,
+  EmailRefusedError,
+  type EmailTransport,
+  type Logger,
+} from '@spacendigital/core';
 
 /**
  * The four built-in transports (docs/AGENTS.md §8.4). SMTP is the only
@@ -39,7 +44,7 @@ export class SmtpTransport implements EmailTransport {
   async send(message: EmailMessage): Promise<void> {
     const { createTransport } = await import('nodemailer');
     const transporter = createTransport(this.config.url);
-    await transporter.sendMail({
+    const sending = transporter.sendMail({
       from: sender(message, this.config.from),
       to: message.to,
       cc: message.cc || undefined,
@@ -48,6 +53,11 @@ export class SmtpTransport implements EmailTransport {
       html: message.html,
       text: message.text,
       headers: message.headers,
+    });
+    await sending.catch((error) => {
+      // The server said no, or nobody was there. One that hung up may have the email.
+      const isRefused = error.responseCode || error.syscall === 'connect' || error.code === 'EDNS';
+      throw isRefused ? new EmailRefusedError(`SMTP send failed: ${error.message}`) : error;
     });
   }
 }
@@ -65,6 +75,7 @@ export class ResendTransport implements EmailTransport {
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
+        ...(message.idempotencyKey && { 'Idempotency-Key': message.idempotencyKey }),
       },
       body: JSON.stringify({
         from: sender(message, this.defaultFrom),
@@ -78,7 +89,9 @@ export class ResendTransport implements EmailTransport {
       }),
     });
     if (!response.ok) {
-      throw new Error(`Resend send failed: ${response.status} ${await response.text()}`);
+      throw new EmailRefusedError(
+        `Resend send failed: ${response.status} ${await response.text()}`,
+      );
     }
   }
 }
@@ -112,7 +125,9 @@ export class SendGridTransport implements EmailTransport {
       }),
     });
     if (!response.ok) {
-      throw new Error(`SendGrid send failed: ${response.status} ${await response.text()}`);
+      throw new EmailRefusedError(
+        `SendGrid send failed: ${response.status} ${await response.text()}`,
+      );
     }
   }
 }

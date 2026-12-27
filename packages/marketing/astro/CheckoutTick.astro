@@ -1,0 +1,11 @@
+---
+import type { SpcndCore } from '@spacendigital/core';
+import { checkoutTick } from '@spacendigital/marketing';
+
+/** Goes in the form for ordering, which has it as `marketing`. */
+interface Props {
+  core: SpcndCore;
+}
+const { core } = Astro.props;
+---
+<Fragment set:html={await checkoutTick(core)} />

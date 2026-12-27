@@ -7,13 +7,17 @@ import {
   SETTINGS_SERVICE,
   SPCND_DB,
   type SpcndCore,
+  checkoutOrderProcessed,
   filterCouponList,
   filterPersonalData,
+  isEmail,
   personalDataErased,
+  randomToken,
 } from '@spacendigital/core';
 import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { eq, notExists } from 'drizzle-orm';
 import { barHtml, closedBefore } from './bars.js';
+import { isTicked, tickHtml } from './checkout.js';
 import { newest } from './client/over.js';
 import { Codes } from './codes.js';
 import { Displays } from './displays.js';
@@ -21,6 +25,7 @@ import { formHtml } from './forms.js';
 import { CSS } from './look.js';
 import { MailingList, type SignUp } from './mailing-list.js';
 import { SIGN_UPS, marketingRoutes } from './routes.js';
+import { SENDS, type Send, Sends } from './sends.js';
 import { MarketingSettingsStore } from './settings.js';
 import { type Rules, migrations, tables } from './tables.js';
 
@@ -34,6 +39,7 @@ export const DISPLAYS = createToken<Displays>('Displays');
 const PAGES = createToken<{
   form: (place: string) => Promise<string>;
   top: (path: string) => Promise<string>;
+  tick: () => Promise<string>;
 }>('MarketingPages');
 
 /**
@@ -49,6 +55,11 @@ export async function marketingHtml(core: SpcndCore, path: string): Promise<stri
   return (await core.container.tryResolve(PAGES)?.top(path)) ?? '';
 }
 
+/** The box to tick at checkout, as `marketing` in the form. Send it along with the order. */
+export async function checkoutTick(core: SpcndCore): Promise<string> {
+  return (await core.container.tryResolve(PAGES)?.tick()) ?? '';
+}
+
 /** An email list that people join and leave by themselves. */
 export const MarketingPlugin = defineSpcndPlugin({
   id: 'spacendigital/marketing',
@@ -56,7 +67,7 @@ export const MarketingPlugin = defineSpcndPlugin({
   requires: ['spacendigital/email'],
   migrations,
   setup(host) {
-    const { bus, container } = host;
+    const { bus, container, log } = host;
     const db = container.resolve(SPCND_DB);
     const settings = container.resolve(SETTINGS_SERVICE);
     const queue = container.resolve(QUEUE_ADAPTER);
@@ -64,7 +75,8 @@ export const MarketingPlugin = defineSpcndPlugin({
     const codes = new Codes({ db, settings, coupons: container.resolve(COUPON_SERVICE) });
     const displays = new Displays(db);
     const transport = () => container.resolve(MARKETING_EMAIL_TRANSPORT);
-    const list = new MailingList({ db, settings, marketing, codes, transport });
+    const sends = new Sends({ db, settings, marketing, codes, queue, log, transport });
+    const list = new MailingList({ db, settings, marketing, codes, sends, transport });
     container.register(MAILING_LIST, list);
     container.register(DISPLAYS, displays);
     const style = `<style>${CSS}</style>`;
@@ -90,8 +102,10 @@ export const MarketingPlugin = defineSpcndPlugin({
         const popUps = shown.some(({ kind }) => kind === 'popup');
         return (bars && style + bars) + (popUps ? '<i hidden data-spcnd-pop-ups></i>' : '');
       },
+      tick: async () => style + tickHtml(await marketing.words()),
     });
 
+    queue.process(SENDS, ({ payload }) => sends.send(payload as unknown as Send));
     queue.process(SIGN_UPS, ({ payload }) => list.signUp(payload as unknown as SignUp));
     container.resolve(SCHEDULED_JOBS).register({
       name: 'marketing.forget-unconfirmed',
@@ -103,6 +117,27 @@ export const MarketingPlugin = defineSpcndPlugin({
       'marketing',
       marketingRoutes({ list, displays, codes, marketing, settings, queue }),
     );
+
+    bus.on(checkoutOrderProcessed, async ({ postedData }) => {
+      if (!isTicked(postedData)) return;
+      const { email } = postedData.billing as { email?: string };
+      const address = (email ?? '').trim().toLowerCase();
+      if (!isEmail(address)) return;
+      const signUp: SignUp = {
+        email: address,
+        form: 'checkout',
+        words: (await marketing.words()).checkoutTick,
+        token: randomToken(),
+        displayId: null,
+        atCheckout: true,
+      };
+      try {
+        await queue.enqueue(SIGN_UPS, { ...signUp });
+      } catch (error) {
+        // The order matters more.
+        log('error', 'marketing: a sign-up at checkout got lost', { error: String(error) });
+      }
+    });
 
     // Thousands of codes that work once would bury the owner's own coupons.
     bus.filter(filterCouponList, (conditions) => {

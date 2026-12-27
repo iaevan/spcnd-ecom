@@ -138,6 +138,8 @@ async function boot(): Promise<DemoApp> {
     await displays.create({ name: 'Footer', live: true, words, offer });
     await displays.create({ name: 'Welcome', kind: 'popup', live: true, words, offer });
   }
+  // The emails that wait for their turn, and everything else that a shop does by the clock.
+  setInterval(() => app.runJobs().catch(console.error), 60_000).unref();
   const repaired = await repairPlaceholderPasswords(app, adminPassword);
   if (!fromEnv && (firstBoot || repaired)) {
     console.log(

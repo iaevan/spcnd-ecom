@@ -17,8 +17,10 @@ import {
 } from '@spacendigital/core';
 import type { Context } from 'hono';
 import { barHtml } from './bars.js';
+import { tickHtml } from './checkout.js';
 import type { Code, Codes } from './codes.js';
 import type { Displays } from './displays.js';
+import { postalAddress } from './emails.js';
 import { formHtml, wordsOf } from './forms.js';
 import { type PageContent, page } from './html.js';
 import { CSS } from './look.js';
@@ -63,6 +65,12 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     return c.html(await page(settings, await marketing.words(), content), status);
   };
 
+  /** An email shouldn't have to wait for the shop's next round of jobs. */
+  const sendSoon = (c: Context<ApiEnv>) =>
+    queue.runPending?.().catch((error) => {
+      c.get('core').log.error('marketing: the queue stopped', { error: String(error) });
+    });
+
   /** Puts a new code in the visitor's cart if it can, and says how it works. */
   const handOver = async (c: Context<ApiEnv>, code: Code) => {
     const words = await marketing.words();
@@ -91,7 +99,7 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
       }),
     );
     c.header('Cache-Control', 'public, max-age=300');
-    return c.json({ css: CSS, displays: shown });
+    return c.json({ css: CSS, tick: tickHtml(words), displays: shown });
   });
   // The first one asks for the second by this name, beside itself.
   for (const [name, code] of Object.entries({ 'script.js': script, 'over.js': over })) {
@@ -145,10 +153,7 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
         codeId: code?.id,
       };
       await queue.enqueue(SIGN_UPS, { ...signUp });
-      // The email shouldn't have to wait for the shop's next round of jobs.
-      queue.runPending?.().catch((error) => {
-        c.get('core').log.error('marketing: the queue stopped', { error: String(error) });
-      });
+      sendSoon(c);
     }
     if (confirm) return answer(words.almostDone);
     return answer(words.onTheList, 200, code && (await handOver(c, code)));
@@ -163,6 +168,7 @@ function storeRoutes({ list, displays, codes, marketing, settings, queue }: Deps
     const { confirmed, linkTooOld } = await marketing.words();
     const joined = await list.confirm(c.req.query('t') ?? '');
     if (!joined) return showPage(c, 410, { text: linkTooOld });
+    sendSoon(c);
     const code = joined.code && (await handOver(c, joined.code));
     return showPage(c, 200, { text: confirmed, code });
   });
@@ -201,7 +207,7 @@ async function putInCart(c: Context<ApiEnv>, code: string): Promise<boolean> {
 }
 
 /** /api/v1/marketing: for staff. */
-function staffRoutes({ list, displays, marketing }: Deps) {
+function staffRoutes({ list, displays, marketing, settings }: Deps) {
   const app = createRouter();
 
   app.get('/people', async (c) => {
@@ -229,8 +235,16 @@ function staffRoutes({ list, displays, marketing }: Deps) {
     return c.json({ deleted: true });
   });
 
-  app.get('/settings', async (c) => c.json(await marketing.get()));
-  app.put('/settings', async (c) => c.json(await marketing.save(await c.req.json())));
+  /** Without the address, which is a setting of the shop, no advertising goes out. */
+  const all = async () => ({
+    ...(await marketing.get()),
+    postalAddress: await postalAddress(settings),
+  });
+  app.get('/settings', async (c) => c.json(await all()));
+  app.put('/settings', async (c) => {
+    await marketing.save(await c.req.json());
+    return c.json(await all());
+  });
 
   return app;
 }

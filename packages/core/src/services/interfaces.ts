@@ -175,11 +175,20 @@ export interface EmailMessage {
   fromName?: string;
   /** Extra headers, passed on as they are, e.g. `List-Unsubscribe`. */
   headers?: Record<string, string>;
+  /** The same for each try of one email. A service that knows it sends the email once. */
+  idempotencyKey?: string;
 }
 
 export interface EmailTransport {
+  /** Fails with `EmailRefusedError` when the email certainly didn't go out. */
   send(message: EmailMessage): Promise<void>;
 }
+
+/**
+ * The mail service said no, so the email can be tried again. After any other error, like an
+ * answer that got lost, it may have gone out.
+ */
+export class EmailRefusedError extends Error {}
 
 export interface EmailService {
   /** Send one of the 22 transactional templates by id. */

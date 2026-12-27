@@ -9,9 +9,11 @@ import {
 import type { SpcndDb } from '@spacendigital/db';
 import { type SQL, and, asc, desc, eq, gt, notInArray, sql } from 'drizzle-orm';
 import type { Code, Codes } from './codes.js';
+import { type Contact, type Contacts, lock } from './contacts.js';
 import { confirmEmail } from './emails.js';
+import type { Sends } from './sends.js';
 import type { MarketingSettingsStore } from './settings.js';
-import { type Action, type Status, tables } from './tables.js';
+import { type Action, type SendStatus, type Status, tables } from './tables.js';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -35,6 +37,8 @@ export interface SignUp {
   displayId: number | null;
   /** The code they already have, when nobody has to confirm. */
   codeId?: number;
+  /** Nobody waits for an answer, so someone on the list already gets no email. */
+  atCheckout?: boolean;
 }
 
 export interface Person {
@@ -56,6 +60,8 @@ export interface LogEntry {
 export interface PersonRecord extends Person {
   log: LogEntry[];
   codes: { code: string; at: string }[];
+  /** The advertising they got, like `welcome`. */
+  emails: { email: string; status: SendStatus; at: string }[];
 }
 
 /** Who gets advertising, and what they agreed to. */
@@ -66,12 +72,21 @@ export class MailingList {
       settings: SettingsService;
       marketing: MarketingSettingsStore;
       codes: Codes;
+      sends: Sends;
       transport: () => EmailTransport;
     },
   ) {}
 
   /** Someone signed up. Sends them an email with a link, or takes them on at once. */
-  async signUp({ email, form, words, token, displayId, codeId }: SignUp): Promise<void> {
+  async signUp({
+    email,
+    form,
+    words,
+    token,
+    displayId,
+    codeId,
+    atCheckout,
+  }: SignUp): Promise<void> {
     const { confirm } = await this.deps.marketing.get();
     const tokenHash = await sha256Hex(token);
     const person = await this.deps.db.transaction(async (tx) => {
@@ -81,10 +96,12 @@ export class MailingList {
       if (!confirm) {
         if (contact.status !== 'subscribed') {
           await move(tx, contact.id, 'subscribed', { action: 'agreed', form, words, displayId });
+          await this.deps.sends.welcome(contact.id);
         }
         if (codeId) await this.deps.codes.assign(codeId, contact.id);
         return null;
       }
+      if (atCheckout && contact.status === 'subscribed') return null;
       const asked = await tx.drizzle
         .select()
         .from(consents)
@@ -101,13 +118,13 @@ export class MailingList {
     });
     if (!person) return;
     const { settings, marketing, transport } = this.deps;
-    await transport().send(
-      await confirmEmail(settings, await marketing.words(), {
-        to: email,
-        token,
-        leaveToken: person.token,
-      }),
-    );
+    const leaveToken = person.token;
+    const message = await confirmEmail(settings, await marketing.words(), {
+      to: email,
+      token,
+      leaveToken,
+    });
+    await transport().send({ ...message, idempotencyKey: tokenHash });
   }
 
   /**
@@ -141,6 +158,7 @@ export class MailingList {
         );
       if (left.length > 0) return null;
       await move(tx, contact.id, 'subscribed', { action: 'agreed', form, words, displayId });
+      await this.deps.sends.welcome(contact.id);
       return joined();
     });
   }
@@ -223,7 +241,7 @@ export class MailingList {
 
   private async records(where: SQL): Promise<PersonRecord[]> {
     const { drizzle } = this.deps.db;
-    const { contacts, consents, codes } = tables(this.deps.db);
+    const { contacts, consents, codes, sends } = tables(this.deps.db);
     const [contact] = await drizzle.select().from(contacts).where(where);
     if (!contact) return [];
     const log = await drizzle
@@ -241,12 +259,18 @@ export class MailingList {
       .from(codes)
       .where(eq(codes.contactId, contact.id))
       .orderBy(asc(codes.id));
-    return [{ ...toPerson(contact), log, codes: given }];
+    const sent = await drizzle
+      .select()
+      .from(sends)
+      .where(eq(sends.contactId, contact.id))
+      .orderBy(asc(sends.id));
+    const emails = sent.map(({ email, status, createdAt, sentAt }) => {
+      return { email, status, at: sentAt ?? createdAt };
+    });
+    return [{ ...toPerson(contact), log, codes: given, emails }];
   }
 }
 
-type Contacts = ReturnType<typeof tables>['contacts'];
-type Contact = Contacts['$inferSelect'];
 type Entry = {
   action: Action;
   form: string;
@@ -262,17 +286,6 @@ const toPerson = ({ id, email, status, createdAt, changedAt }: Contact): Person 
   createdAt,
   changedAt,
 });
-
-/** Writing the line back unchanged locks it, so that two requests can't both change it. */
-async function lock(tx: SpcndDb, where: SQL): Promise<Contact | undefined> {
-  const { contacts } = tables(tx);
-  await tx.drizzle
-    .update(contacts)
-    .set({ status: sql`${contacts.status}` })
-    .where(where);
-  const [contact] = await tx.drizzle.select().from(contacts).where(where);
-  return contact;
-}
 
 async function add(tx: SpcndDb, email: string): Promise<Contact> {
   const { contacts } = tables(tx);

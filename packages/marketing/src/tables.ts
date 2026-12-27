@@ -13,6 +13,12 @@ export type Action = 'asked' | 'agreed' | 'left';
  */
 export type Kind = 'form' | 'bar' | 'popup';
 
+/**
+ * It says `sending` before the email goes out. One that stays there got no answer: it may
+ * have arrived, so it isn't sent again.
+ */
+export type SendStatus = 'waiting' | 'sending' | 'sent';
+
 /** The owner's own texts. What isn't there comes from the settings. */
 export interface DisplayWords {
   title?: string;
@@ -135,6 +141,20 @@ export const tables = describeTables((t) => ({
       t.index('marketing_codes_display_idx').on(c.displayId),
     ],
   ),
+  /** Every advertising email, so that nobody gets the same one twice. */
+  sends: t.table(
+    'marketing_sends',
+    {
+      id: t.id(),
+      contactId: t.ref('contact_id').notNull(),
+      /** Which one, like `welcome`. */
+      email: t.text('email', 50).notNull(),
+      status: t.text('status', 20).notNull().$type<SendStatus>(),
+      createdAt: t.ts('created_at').notNull(),
+      sentAt: t.ts('sent_at'),
+    },
+    (c) => [t.uniqueIndex('marketing_sends_uq').on(c.contactId, c.email)],
+  ),
 }));
 
 /** MySQL would otherwise take é for e, and one person for another. */
@@ -222,6 +242,19 @@ ALTER TABLE marketing_displays ADD color text;
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD rules text;`,
     },
+    {
+      name: '0005_sends',
+      sql: `CREATE TABLE marketing_sends (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  contact_id integer NOT NULL REFERENCES marketing_contacts (id) ON DELETE CASCADE,
+  email text NOT NULL,
+  status text NOT NULL,
+  created_at text NOT NULL,
+  sent_at text
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_sends_uq ON marketing_sends (contact_id, email);`,
+    },
   ],
   postgres: [
     {
@@ -304,6 +337,19 @@ ALTER TABLE marketing_displays ADD color text;
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD rules jsonb;`,
     },
+    {
+      name: '0005_sends',
+      sql: `CREATE TABLE marketing_sends (
+  id bigserial PRIMARY KEY,
+  contact_id bigint NOT NULL REFERENCES marketing_contacts (id) ON DELETE CASCADE,
+  email text NOT NULL,
+  status text NOT NULL,
+  created_at timestamp with time zone NOT NULL,
+  sent_at timestamp with time zone
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX marketing_sends_uq ON marketing_sends (contact_id, email);`,
+    },
   ],
   mysql: [
     {
@@ -379,6 +425,19 @@ ALTER TABLE marketing_displays ADD words json;`,
 ALTER TABLE marketing_displays ADD color varchar(7);
 --> statement-breakpoint
 ALTER TABLE marketing_displays ADD rules json;`,
+    },
+    {
+      name: '0005_sends',
+      sql: `CREATE TABLE marketing_sends (
+  id bigint AUTO_INCREMENT PRIMARY KEY,
+  contact_id bigint NOT NULL,
+  email varchar(50) NOT NULL,
+  status varchar(20) NOT NULL,
+  created_at datetime(3) NOT NULL,
+  sent_at datetime(3),
+  UNIQUE INDEX marketing_sends_uq (contact_id, email),
+  FOREIGN KEY (contact_id) REFERENCES marketing_contacts (id) ON DELETE CASCADE
+);`,
     },
   ],
 };

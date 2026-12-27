@@ -66,6 +66,7 @@ describe('what people see', () => {
   it('refuses settings that make no sense', async () => {
     for (const settings of [
       { confirm: 'no' },
+      { welcome: 'no' },
       { words: { surprise: 'Hello' } },
       { words: { left: 5 } },
       { words: { language: 'the usual one' } },

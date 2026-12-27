@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { AUTH_SERVICE, type EmailMessage, createSpcndApp, sqlite } from 'spcnd-ecom';
+import { AUTH_SERVICE, type EmailMessage, QUEUE_ADAPTER, createSpcndApp, sqlite } from 'spcnd-ecom';
 import { expect, vi } from 'vitest';
 import { MarketingPlugin } from '../src/index.js';
 
@@ -35,9 +35,10 @@ export async function openShop() {
     });
     return { status: response.status, body: await response.json() };
   };
-  /** Until nothing waits in the queue. */
+  /** Until nothing waits in the queue. One job can leave another behind. */
   const quiet = () =>
     vi.waitFor(async () => {
+      await core.container.resolve(QUEUE_ADAPTER).runPending?.();
       expect(await core.db.drizzle.select().from(core.db.schema.queueJobs)).toEqual([]);
     });
   const close = async () => {

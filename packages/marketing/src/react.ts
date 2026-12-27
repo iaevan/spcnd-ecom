@@ -22,6 +22,19 @@ export function SignUpForm({
 }
 
 /**
+ * The box to tick at checkout. Goes in the form, which has it as `marketing`, and sends it
+ * along with the order.
+ */
+export function CheckoutTick({ baseUrl = '' }: { baseUrl?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Without it, the shopper can still order.
+    if (box.current) start(box.current, baseUrl).catch(() => {});
+  }, [baseUrl]);
+  return createElement('div', { ref: box, 'data-spcnd-tick': '' });
+}
+
+/**
  * The bar and the pop-up that the shop shows now, over the page. Goes once in the app.
  * Give it the `path` of your router, and it looks again when that changes.
  */

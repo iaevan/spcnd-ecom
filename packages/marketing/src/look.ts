@@ -19,6 +19,8 @@ export const CSS = `
 .spcnd-m [role=alert]:empty{display:none}
 .spcnd-m small{font-size:.875em}
 .spcnd-m strong{display:inline-block;margin:0 0 .5rem;padding:.5rem .75rem;border:2px dashed;border-radius:.375rem;user-select:all}
+.spcnd-m-tick{display:flex;gap:.625rem;align-items:flex-start;margin:.75rem 0;color:inherit;font-size:1em;line-height:1.5;text-align:start;cursor:pointer}
+.spcnd-m-tick input{flex:none;width:1.5rem;height:1.5rem;margin:0}
 .spcnd-m-trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .spcnd-m-bar{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:.25rem 1rem;min-height:3rem;padding:.125rem 1rem;background:var(--spcnd-m-main);color:var(--spcnd-m-on-main);line-height:1.4;overflow-wrap:anywhere}
 .spcnd-m-bar p{margin:0;padding:.5rem 0;color:inherit;font-size:1em;text-align:center}
