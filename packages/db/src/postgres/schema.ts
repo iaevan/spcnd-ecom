@@ -234,6 +234,9 @@ export const products = pgTable(
     index('products_parent_idx').on(t.parentId),
     index('products_shipping_class_idx').on(t.shippingClassId),
     index('products_image_idx').on(t.imageId),
+    index('products_sale_dates_idx')
+      .on(t.id)
+      .where(sql`${t.dateOnSaleFrom} IS NOT NULL OR ${t.dateOnSaleTo} IS NOT NULL`),
     check('products_type_chk', sql.raw(`"type" IN (${inList(PRODUCT_TYPES)})`)),
     check('products_status_chk', sql.raw(`"status" IN (${inList(PRODUCT_STATUSES)})`)),
     check(
@@ -288,6 +291,9 @@ export const productVariations = pgTable(
   (t) => [
     uniqueIndex('product_variations_sku_uq').on(t.sku),
     index('product_variations_product_idx').on(t.productId),
+    index('product_variations_sale_dates_idx')
+      .on(t.id)
+      .where(sql`${t.dateOnSaleFrom} IS NOT NULL OR ${t.dateOnSaleTo} IS NOT NULL`),
     check(
       'product_variations_manage_stock_chk',
       sql.raw(`"manage_stock" IN (${inList(VARIATION_MANAGE_STOCK)})`),

@@ -8,7 +8,7 @@ import {
   variationsReport,
 } from '@spacendigital/analytics';
 import { type SeedData, createSpcndApp } from 'spcnd-ecom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { databases, freshDatabase } from './databases.js';
 
 /**
@@ -164,6 +164,38 @@ for (const db of databases) {
         'Pin',
         'Mug',
       ]);
+    });
+
+    it('changes prices on the day a sale starts and on the day it ends', async () => {
+      const { products, jobs } = app.core;
+      const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+      const sale = {
+        regularPrice: '9.9900',
+        salePrice: '0.9900',
+        dateOnSaleFrom: days(1),
+        dateOnSaleTo: days(3),
+      };
+      const pen = (await products.create({ name: 'Pen', ...sale })).id;
+      const cap = (await products.create({ name: 'Cap', type: 'variable' })).id;
+      await products.createVariation(cap, sale);
+      const prices = async () => {
+        const found = await products.list({ include: [pen, cap], maxPrice: '1.0000' });
+        return [(await products.get(pen)).price, (await products.get(cap)).price, found.total];
+      };
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        for (const [passed, expected] of [
+          [0, ['9.9900', '9.9900', 0]],
+          [2, ['0.9900', '0.9900', 2]],
+          [2, ['9.9900', '9.9900', 0]],
+        ] as const) {
+          vi.setSystemTime(Date.now() + passed * 86_400_000);
+          await jobs.run('products.sale-dates');
+          expect(await prices()).toEqual(expected);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 }

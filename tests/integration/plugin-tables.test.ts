@@ -98,6 +98,7 @@ CREATE INDEX acme_starts_reason_idx ON acme_starts (reason);`,
       expect(changes.map(({ name }) => name)).toEqual([
         '0001_initial',
         '0002_search',
+        '0003_sale_dates',
         'acme/starts:0001_initial',
         'other/notes:0001_initial',
         'acme/starts:0002_reason',
@@ -178,7 +179,7 @@ CREATE INDEX acme_starts_reason_idx ON acme_starts (reason);`,
     it('stay when the shop goes back to an older version', async () => {
       await look([starts], 'SELECT 1');
       const connection = await config.connect();
-      expect(await rollback(connection, 1)).toEqual(['0002_search']);
+      expect(await rollback(connection, 1)).toEqual(['0003_sale_dates', '0002_search']);
       expect(await connection.queryRaw('SELECT number FROM acme_starts')).toHaveLength(1);
       await connection.close();
     });

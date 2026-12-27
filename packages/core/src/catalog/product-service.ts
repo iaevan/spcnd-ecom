@@ -18,6 +18,8 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
+  isNull,
   like,
   lte,
   ne,
@@ -352,6 +354,65 @@ export class ProductService {
     const ended = to !== null && to.getTime() < now.getTime();
     if (started && !ended) return { price: sale, onSale: true };
     return { price: regular ?? null, onSale: false };
+  }
+
+  /**
+   * Lists, filters and sorting read the saved price, so it has to change on the
+   * day a sale starts or ends (WC wc_scheduled_sales). Runs every minute.
+   */
+  async applySaleDates(): Promise<void> {
+    const { db, bus } = this.deps;
+    const { products, productVariations } = db.schema;
+    const now = nowIso();
+    // What resolveActivePrice says, for the database to write in one go.
+    const activePrice = (t: typeof products | typeof productVariations) => {
+      const onSale = and(
+        isNotNull(t.salePrice),
+        or(isNull(t.dateOnSaleFrom), lte(t.dateOnSaleFrom, now)),
+        or(isNull(t.dateOnSaleTo), gte(t.dateOnSaleTo, now)),
+      );
+      return sql`CASE WHEN ${onSale} THEN ${t.salePrice} ELSE ${t.regularPrice} END`;
+    };
+    // The dates come first: a product without them is left out by the index.
+    const outdated = (t: typeof products | typeof productVariations) =>
+      and(
+        or(isNotNull(t.dateOnSaleFrom), isNotNull(t.dateOnSaleTo)),
+        sql`coalesce(${t.price}, -1) <> coalesce(${activePrice(t)}, -1)`,
+      );
+    // A product with options has the lowest price of its variations instead.
+    const ownPrice = and(ne(products.type, 'variable'), outdated(products));
+
+    const ids = [
+      ...(await db.drizzle.select({ id: products.id }).from(products).where(ownPrice)),
+      ...(await db.drizzle
+        .select({ id: productVariations.productId })
+        .from(productVariations)
+        .where(outdated(productVariations))),
+    ].map((row) => row.id);
+
+    const failures: unknown[] = [];
+    for (const id of new Set(ids)) {
+      try {
+        const product = await db.transaction(async (tx) => {
+          await tx.drizzle
+            .update(products)
+            .set({ price: activePrice(products), dateModified: now })
+            .where(and(eq(products.id, id), ownPrice));
+          await tx.drizzle
+            .update(productVariations)
+            .set({ price: activePrice(productVariations) })
+            .where(and(eq(productVariations.productId, id), outdated(productVariations)));
+          return this.syncTx(tx, id);
+        });
+        await bus.emit(productUpdated, product);
+        await bus.emit(productUpdatedProps, { product, updatedProps: ['price'] });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `${failures.length} products kept their old price`);
+    }
   }
 
   /** WC `is_on_sale` (filterable): active price equals a set sale price. */
