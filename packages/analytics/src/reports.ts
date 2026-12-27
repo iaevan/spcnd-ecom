@@ -1,7 +1,7 @@
 import { runningLow } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
-import { type SQL, and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import { REPORTING_STATUSES } from './sync.js';
 
 /**
@@ -33,6 +33,7 @@ function aggMinor(dialect: SpcndDb['dialect'], value: string | number | null): n
 
 const countedStatuses = (range: ReportRange) => range.statuses ?? [...REPORTING_STATUSES];
 
+/** Which orders a report counts. A report on another table joins it to order_stats for this. */
 function statsConds(db: SpcndDb, range: ReportRange) {
   const s = db.schema;
   const conds = [inArray(s.orderStats.status, countedStatuses(range))];
@@ -128,9 +129,6 @@ export async function ordersReport(db: SpcndDb, range: ReportRange = {}) {
 /** 3. Products: items sold + net revenue per product. */
 export async function productsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       productId: s.orderProductLookup.productId,
@@ -140,8 +138,9 @@ export async function productsReport(db: SpcndDb, range: ReportRange = {}, limit
       ordersCount: sql<number>`count(distinct ${s.orderProductLookup.orderId})`,
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(s.products, eq(s.products.id, s.orderProductLookup.productId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(statsConds(db, range))
     .groupBy(s.orderProductLookup.productId, s.products.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);
@@ -157,9 +156,6 @@ export async function productsReport(db: SpcndDb, range: ReportRange = {}, limit
 /** 4. Categories: rollup of product sales per category. */
 export async function categoriesReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       categoryId: s.productCategoryMap.categoryId,
@@ -168,12 +164,13 @@ export async function categoriesReport(db: SpcndDb, range: ReportRange = {}, lim
       netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(
       s.productCategoryMap,
       eq(s.productCategoryMap.productId, s.orderProductLookup.productId),
     )
     .innerJoin(s.productCategories, eq(s.productCategories.id, s.productCategoryMap.categoryId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(statsConds(db, range))
     .groupBy(s.productCategoryMap.categoryId, s.productCategories.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);
@@ -188,9 +185,6 @@ export async function categoriesReport(db: SpcndDb, range: ReportRange = {}, lim
 /** 5. Coupons: usage + discounted amount per coupon. */
 export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderCouponLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderCouponLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       couponId: s.orderCouponLookup.couponId,
@@ -199,8 +193,9 @@ export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit 
       amount: sql<string>`sum(${s.orderCouponLookup.discountAmount})`,
     })
     .from(s.orderCouponLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderCouponLookup.orderId))
     .innerJoin(s.coupons, eq(s.coupons.id, s.orderCouponLookup.couponId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(statsConds(db, range))
     .groupBy(s.orderCouponLookup.couponId, s.coupons.code)
     .orderBy(desc(sql`sum(${s.orderCouponLookup.discountAmount})`))
     .limit(limit);
@@ -215,9 +210,6 @@ export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit 
 /** 6. Taxes: per-rate totals. */
 export async function taxesReport(db: SpcndDb, range: ReportRange = {}) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderTaxLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderTaxLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       taxRateId: s.orderTaxLookup.taxRateId,
@@ -227,7 +219,8 @@ export async function taxesReport(db: SpcndDb, range: ReportRange = {}) {
       totalTax: sql<string>`sum(${s.orderTaxLookup.totalTax})`,
     })
     .from(s.orderTaxLookup)
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderTaxLookup.orderId))
+    .where(statsConds(db, range))
     .groupBy(s.orderTaxLookup.taxRateId);
   return rows.map((r) => ({
     taxRateId: r.taxRateId,
@@ -313,9 +306,6 @@ export async function downloadsReport(db: SpcndDb, limit = 25) {
 /** 10. Variations: items sold + revenue per variation. */
 export async function variationsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [sql`${s.orderProductLookup.variationId} IS NOT NULL`];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       variationId: s.orderProductLookup.variationId,
@@ -325,8 +315,9 @@ export async function variationsReport(db: SpcndDb, range: ReportRange = {}, lim
       netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(s.products, eq(s.products.id, s.orderProductLookup.productId))
-    .where(and(...conds))
+    .where(and(statsConds(db, range), isNotNull(s.orderProductLookup.variationId)))
     .groupBy(s.orderProductLookup.variationId, s.orderProductLookup.productId, s.products.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);

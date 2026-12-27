@@ -357,6 +357,17 @@ describe('api', () => {
     expect(report.ordersCount).toBe(1);
     expect(report.refundsMinor).toBe(100000);
 
+    const orders = async (range: string) => {
+      const answer = await app.request(`/api/v1/reports/orders?${range}`);
+      return ((await answer.json()) as { ordersCount: number }).ordersCount;
+    };
+    const day = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    expect(await orders(`after=${day(-1)}&before=${day(1)}`)).toBe(1);
+    expect(await orders(`after=${day(1)}`)).toBe(0);
+    const nonsense = await app.request('/api/v1/reports/products?after=last+week');
+    expect(nonsense.status).toBe(400);
+
     const gateways = await app.request('/api/v1/payment-gateways');
     expect(await gateways.json()).toEqual([]);
 

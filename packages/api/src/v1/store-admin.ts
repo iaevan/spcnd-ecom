@@ -1,4 +1,5 @@
 import {
+  type ReportRange,
   categoriesReport,
   couponsReport,
   customersReport,
@@ -31,6 +32,7 @@ import {
 } from '../accounts.js';
 import { principalOf } from '../auth.js';
 import { createRouter, intParam, pageQuery, setListHeaders } from '../shared.js';
+import { date, entry } from './fields.js';
 import { personalDataRoutes } from './personal-data.js';
 
 /**
@@ -355,9 +357,8 @@ export function storeAdminRoutes() {
   return app;
 }
 
-function rangeQuery(c: Context) {
-  return {
-    after: c.req.query('after'),
-    before: c.req.query('before'),
-  };
+const readRange = entry({ after: date, before: date });
+
+function rangeQuery(c: Context): ReportRange {
+  return readRange(c.req.query(), 'query') as ReportRange;
 }
