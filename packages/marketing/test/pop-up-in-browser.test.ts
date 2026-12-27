@@ -25,6 +25,7 @@ describe('the pop-up in the browser', () => {
   });
   afterEach(async () => {
     page.abort();
+    await shop.quiet();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

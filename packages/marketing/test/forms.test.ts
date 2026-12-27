@@ -13,8 +13,8 @@ describe('the sign-up form', () => {
     shop = await openShop();
   });
   afterEach(async () => {
-    vi.useRealTimers();
     await shop.close();
+    vi.useRealTimers();
   });
 
   const make = async (display: Record<string, unknown>) =>

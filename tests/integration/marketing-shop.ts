@@ -94,8 +94,9 @@ export async function openMarketingShop(kind: Database) {
   }
 
   async function close() {
-    vi.useRealTimers();
+    // By the clock of the test, or a job from its future is never due.
     await quiet();
+    vi.useRealTimers();
     await app.close();
     await database.drop();
   }
