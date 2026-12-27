@@ -16,6 +16,14 @@ export * from './settings/service.js';
 export * from './i18n/index.js';
 
 export * from './catalog/product-service.js';
+export type * from './catalog/product-input.js';
+export type { ManyChanged, ProductsChange } from './catalog/change-many.js';
+export {
+  PRODUCT_ORDERS,
+  type ProductCounts,
+  type ProductListQuery,
+  runningLow,
+} from './catalog/product-list.js';
 export type {
   ExtraField,
   ProductDetails,

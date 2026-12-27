@@ -37,18 +37,24 @@ export function devTrustAllAuth() {
   };
 }
 
-/** Map SpcndError family onto HTTP responses; unknown errors → 500 (logged). */
+/** What an error tells the caller. One that isn't ours is logged, and says nothing of itself. */
+export function errorAnswer(err: unknown, core?: SpcndCore) {
+  if (err instanceof SpcndError) {
+    const field = err instanceof InvalidFieldError ? { field: err.field } : {};
+    return { status: err.status, body: { code: err.code, message: err.message, ...field } };
+  }
+  if (err instanceof SyntaxError) {
+    return { status: 400, body: { code: 'invalid_json', message: 'Invalid JSON body.' } };
+  }
+  const { message, stack } = err as Error;
+  core?.log.error('unhandled api error', { message, stack });
+  return { status: 500, body: { code: 'internal_error', message: 'Internal server error' } };
+}
+
 export function errorHandler(core?: SpcndCore) {
   return (err: Error, c: Context) => {
-    if (err instanceof SpcndError) {
-      const field = err instanceof InvalidFieldError ? { field: err.field } : {};
-      return c.json({ code: err.code, message: err.message, ...field }, err.status as 400);
-    }
-    if (err instanceof SyntaxError) {
-      return c.json({ code: 'invalid_json', message: 'Invalid JSON body.' }, 400);
-    }
-    core?.log.error('unhandled api error', { message: err.message, stack: err.stack });
-    return c.json({ code: 'internal_error', message: 'Internal server error' }, 500);
+    const { status, body } = errorAnswer(err, core);
+    return c.json(body, status as 400);
   };
 }
 

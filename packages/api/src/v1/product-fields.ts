@@ -5,6 +5,7 @@ import {
   type CreateProductInput,
   InvalidFieldError,
   type NewProductVariation,
+  type ProductsChange,
   type TagInput,
   type UpdateProductInput,
 } from '@spacendigital/core';
@@ -17,6 +18,7 @@ import {
   STOCK_STATUSES,
   TAX_STATUSES,
   VARIATION_MANAGE_STOCK,
+  changePrice,
 } from '@spacendigital/types';
 import {
   type Reader,
@@ -180,10 +182,56 @@ const PRODUCT: Rules = {
   tags: readOnly,
 };
 
+/** 15, +2.50 or -10%. */
+const priceChange: Reader = (value, field) => {
+  try {
+    changePrice(null, String(value), 0);
+    return String(value);
+  } catch {
+    throw new InvalidFieldError(field, `"${field}" has to be like 15, -2.50 or +10%.`);
+  }
+};
+
+const ids: Reader = (value, field) => {
+  const found = list(id, 100)(value, field) as number[];
+  if (found.length > 0) return found;
+  throw new InvalidFieldError(field, `"${field}" has to name at least one product.`);
+};
+
+const MANY: Rules = {
+  ids,
+  regularPrice: priceChange,
+  salePrice: optional(priceChange),
+  dateOnSaleFrom: optional(date),
+  dateOnSaleTo: optional(date),
+  status: oneOf(PRODUCT_STATUSES),
+  catalogVisibility: oneOf(CATALOG_VISIBILITIES),
+  featured: flag,
+  brandId: optional(id),
+  brandName: optional(name(200)),
+  taxStatus: oneOf(TAX_STATUSES),
+  taxClass: text(200),
+  shippingClassId: optional(id),
+  reviewsAllowed: flag,
+  addCategoryIds: list(id),
+  removeCategoryIds: list(id),
+  addTagNames: list(name(200)),
+  removeTagNames: list(name(200)),
+};
+
 type Body = Record<string, unknown>;
+
+export function productsChange(body: Body): { ids: number[]; change: ProductsChange } {
+  const { ids, ...change } = readFields({ ...body, ids: body.ids ?? [] }, MANY);
+  return { ids: ids as number[], change };
+}
 
 export function newProduct(body: Body): CreateProductInput {
   return readFields({ ...body, name: body.name ?? '' }, PRODUCT) as unknown as CreateProductInput;
+}
+
+export function copyName(body: Body): string | undefined {
+  return readFields(body, { name: name(500) }).name as string | undefined;
 }
 
 export function productChanges(body: Body): UpdateProductInput {

@@ -332,7 +332,10 @@ export function storeAdminRoutes() {
     c.json(await taxesReport(c.get('core').db, rangeQuery(c))),
   );
   app.get('/reports/customers', async (c) => c.json(await customersReport(c.get('core').db)));
-  app.get('/reports/stock', async (c) => c.json(await stockReport(c.get('core').db)));
+  app.get('/reports/stock', async (c) => {
+    const { db, settings } = c.get('core');
+    return c.json(await stockReport(db, await settings.getInt('notify_low_stock_amount')));
+  });
   app.get('/reports/downloads', async (c) => c.json(await downloadsReport(c.get('core').db)));
   app.get('/reports/variations', async (c) =>
     c.json(await variationsReport(c.get('core').db, rangeQuery(c))),
