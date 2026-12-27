@@ -88,12 +88,12 @@ describe('DbSessionStore (S2)', () => {
     const { store: s } = await store();
     await s.set('t_guest', { items: [{ key: 'a' }] }, 600);
     await s.set('9', { items: [{ key: 'old' }] }, 600);
-    await migrateSession(s, 't_guest', '9');
+    expect(await migrateSession(s, 't_guest', '9')).toBe(true);
     expect(await s.get('9')).toEqual({ items: [{ key: 'a' }] });
     expect(await s.get('t_guest')).toBeUndefined();
 
     await s.set('t_empty', { items: [] }, 600);
-    await migrateSession(s, 't_empty', '9');
+    expect(await migrateSession(s, 't_empty', '9')).toBe(false);
     expect(await s.get('9')).toEqual({ items: [{ key: 'a' }] });
   });
 });

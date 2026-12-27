@@ -1,12 +1,21 @@
 import { addRoutes } from '@spacendigital/api';
 import {
+  CART_SERVICE,
   COUPON_SERVICE,
+  CUSTOMER_SERVICE,
   MARKETING_EMAIL_TRANSPORT,
+  PRODUCT_SERVICE,
   QUEUE_ADAPTER,
   SCHEDULED_JOBS,
   SETTINGS_SERVICE,
   SPCND_DB,
   type SpcndCore,
+  cartCouponApplied,
+  cartItemAdded,
+  cartItemQuantityUpdated,
+  cartItemRemoved,
+  cartItemRestored,
+  cartMoved,
   checkoutOrderProcessed,
   filterCouponList,
   filterPersonalData,
@@ -17,6 +26,7 @@ import {
 import { createToken, defineSpcndPlugin } from '@spacendigital/plugin-system';
 import { eq, notExists } from 'drizzle-orm';
 import { barHtml, closedBefore } from './bars.js';
+import { Carts } from './carts.js';
 import { isTicked, tickHtml } from './checkout.js';
 import { newest } from './client/over.js';
 import { Codes } from './codes.js';
@@ -25,8 +35,8 @@ import { formHtml } from './forms.js';
 import { CSS } from './look.js';
 import { MailingList, type SignUp } from './mailing-list.js';
 import { SIGN_UPS, marketingRoutes } from './routes.js';
-import { SENDS, type Send, Sends } from './sends.js';
-import { MarketingSettingsStore } from './settings.js';
+import { type Letter, SENDS, type Send, Sends } from './sends.js';
+import { MarketingSettingsStore, agreement } from './settings.js';
 import { type Rules, migrations, tables } from './tables.js';
 
 export type { Display, Displays } from './displays.js';
@@ -75,8 +85,26 @@ export const MarketingPlugin = defineSpcndPlugin({
     const codes = new Codes({ db, settings, coupons: container.resolve(COUPON_SERVICE) });
     const displays = new Displays(db);
     const transport = () => container.resolve(MARKETING_EMAIL_TRANSPORT);
-    const sends = new Sends({ db, settings, marketing, codes, queue, log, transport });
-    const list = new MailingList({ db, settings, marketing, codes, sends, transport });
+    const sends: Sends = new Sends({
+      db,
+      settings,
+      marketing,
+      codes,
+      queue,
+      log,
+      transport,
+      cartLetter: (): Letter => carts,
+    });
+    const carts = new Carts({
+      db,
+      cart: () => container.resolve(CART_SERVICE),
+      products: container.resolve(PRODUCT_SERVICE),
+      customers: container.resolve(CUSTOMER_SERVICE),
+      settings,
+      marketing,
+      sends,
+    });
+    const list = new MailingList({ db, settings, marketing, codes, sends, carts, transport });
     container.register(MAILING_LIST, list);
     container.register(DISPLAYS, displays);
     const style = `<style>${CSS}</style>`;
@@ -112,21 +140,43 @@ export const MarketingPlugin = defineSpcndPlugin({
       schedule: '40 3 * * *',
       run: () => list.forgetUnconfirmed(),
     });
+    container.resolve(SCHEDULED_JOBS).register({
+      name: 'marketing.forget-carts',
+      schedule: '50 3 * * *',
+      run: () => carts.forget(),
+    });
     addRoutes(
       host,
       'marketing',
-      marketingRoutes({ list, displays, codes, marketing, settings, queue }),
+      marketingRoutes({ list, displays, codes, carts, marketing, settings, queue }),
     );
+
+    /** Shopping matters more than a reminder. */
+    const quietly = async (work: Promise<void>) => {
+      try {
+        await work;
+      } catch (error) {
+        log('error', 'marketing: a cart got lost', { error: String(error) });
+      }
+    };
+    const touched = ({ cartId }: { cartId: string }) => quietly(carts.touched(cartId));
+    bus.on(cartItemAdded, touched);
+    bus.on(cartItemRemoved, touched);
+    bus.on(cartItemRestored, touched);
+    bus.on(cartItemQuantityUpdated, touched);
+    bus.on(cartCouponApplied, touched);
+    bus.on(cartMoved, ({ from, cartId }) => quietly(carts.moved(from, cartId)));
 
     bus.on(checkoutOrderProcessed, async ({ postedData }) => {
       if (!isTicked(postedData)) return;
       const { email } = postedData.billing as { email?: string };
       const address = (email ?? '').trim().toLowerCase();
       if (!isEmail(address)) return;
+      const words = await marketing.words();
       const signUp: SignUp = {
         email: address,
         form: 'checkout',
-        words: (await marketing.words()).checkoutTick,
+        words: agreement(words.checkoutTick, words),
         token: randomToken(),
         displayId: null,
         atCheckout: true,

@@ -35,6 +35,9 @@ A small Worker in front serves the admin's files and passes everything else on.
   An address gets 20 sign-ins a minute, since each one keeps the shop busy for a moment.
 - **Queries**: Cloudflare refuses more than 100 values in a query and searches over 50 bytes (17
   Bangla letters). `fit-query.ts` rewrites those.
+- **Work for later**: an email that has to go out later, or once more, wakes the shop at its
+  time with an [alarm](https://developers.cloudflare.com/durable-objects/api/alarms/). A shop with
+  nothing waiting sleeps on.
 
 `location` is where the shop should live, for example `apac` or `weur`. Cloudflare reads it once,
 when the shop is first opened, and never moves a shop.
@@ -44,7 +47,6 @@ when the shop is first opened, and never moves a shop.
 - Product pictures need an address elsewhere. `MediaAdapter` is the place for R2 storage.
 - The demo storefront (`apps/demo`) reads the engine directly, so it needs Node. A storefront on
   Cloudflare uses the store API at `/api/store`.
-- Work put off for later starts with the first request after its time, or with the nightly jobs.
 - Email goes through Resend or SendGrid. SMTP is untested here.
 - `npx spcnd-ecom db` can't reach the shop's database. The first admin comes from the `seed`.
 - Accounts moved over from a Node shop need a password reset.

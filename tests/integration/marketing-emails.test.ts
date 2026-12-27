@@ -172,7 +172,7 @@ for (const db of databases) {
             action: 'asked',
             form: 'checkout',
             words:
-              'Email me offers and news from Tea & Co, about twice a month. I can leave at any time.',
+              'Email me offers and news from Tea & Co, about twice a month. I can leave at any time. This includes a reminder when something is left in the cart.',
           },
         ]);
       });

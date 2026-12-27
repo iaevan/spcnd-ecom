@@ -65,7 +65,9 @@ describe('the sign-up form', () => {
   });
 
   it("has the owner's words, never their HTML, and keeps what was agreed to", async () => {
-    await shop.staff('PUT', '/settings', { words: { emailLabel: 'E-Mail', language: 'de' } });
+    await shop.staff('PUT', '/settings', {
+      words: { emailLabel: 'E-Mail', language: 'de', promiseCart: 'Auch zum Warenkorb.' },
+    });
     const words = { title: '10 % bei {shop}', button: '<b>Los</b>', promise: 'Post von {shop}.' };
     const id = await make({ name: 'Footer', live: true, words });
     const html = await signUpForm(shop.core, 'footer');
@@ -75,7 +77,7 @@ describe('the sign-up form', () => {
     expect(html).toContain('>E-Mail</label>');
     expect((await signUp('ada@example.com', id)).entry).toMatchObject({
       form: 'Footer',
-      words: 'Post von Tea $& Co <3.',
+      words: 'Post von Tea $& Co <3. Auch zum Warenkorb.',
     });
     // An empty text is nothing, one that isn't there is the usual one.
     await shop.staff('PUT', `/displays/${id}`, { words: { title: '' } });

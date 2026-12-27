@@ -6,6 +6,7 @@ import {
   SessionCookieCodec,
   type SpcndCore,
   SpcndError,
+  cartMoved,
   isGuestKey,
   migrateSession,
   randomString,
@@ -102,8 +103,10 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
 
   async function logIn(c: Context<ApiEnv>, current: StoreSession, customerId: number) {
     const core = c.get('core');
-    await migrateSession(core.sessions, current.key, String(customerId));
-    await setCookie(c, String(customerId));
+    const cartId = String(customerId);
+    const hasCart = await migrateSession(core.sessions, current.key, cartId);
+    await setCookie(c, cartId);
+    if (hasCart) await core.bus.emit(cartMoved, { from: current.key, cartId });
   }
 
   async function publicCustomer(core: SpcndCore, id: number) {

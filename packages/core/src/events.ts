@@ -103,6 +103,8 @@ export const cartCalculateFees = defineEvent<{
 export const cartAfterCalculateTotals = defineEvent<{ cartId: string }>('cart.calculate.after');
 export const cartBeforeEmptied = defineEvent<{ cartId: string }>('cart.emptied.before');
 export const cartEmptied = defineEvent<{ cartId: string }>('cart.emptied');
+/** A guest signed in, and their cart went along into their account. */
+export const cartMoved = defineEvent<{ from: string; cartId: string }>('cart.moved');
 export const cartCheckItems = defineEvent<{ cartId: string }>('cart.check_items');
 export const cartCouponApplied = defineEvent<{ code: string; cartId: string }>(
   'cart.coupon.applied',

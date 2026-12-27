@@ -54,7 +54,9 @@ describe('the form in React, and with only a script', () => {
     await vi.waitFor(() => expect(react?.innerHTML).toContain('<input'));
     const server = document.createElement('div');
     server.innerHTML = await checkoutTick(shop.core);
-    expect(server.querySelector('label')?.textContent).toBe('News from Tea $& Co <3? <b>');
+    expect(server.querySelector('label')?.textContent).toBe(
+      'News from Tea $& Co <3? <b> This includes a reminder when something is left in the cart.',
+    );
     expect(react?.innerHTML).toBe(server.innerHTML);
     expect(script?.innerHTML).toBe(server.innerHTML);
     const form = script?.closest('form') as HTMLFormElement;

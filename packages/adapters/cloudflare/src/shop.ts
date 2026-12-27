@@ -54,10 +54,24 @@ export abstract class SpcndShop<Env = unknown> extends DurableObject<Env> {
     }
     const response = await this.app.api.app.fetch(request);
     // An idle shop is put to sleep within seconds, so whatever is waiting to go
-    // out goes right after the response. What fails waits for the next request.
-    const { queue } = this.app.core;
-    if (queue.runPending) this.ctx.waitUntil(queue.runPending());
+    // out goes right after the response.
+    this.ctx.waitUntil(this.runQueue());
     return response;
+  }
+
+  /** Cloudflare wakes the shop for what it had put off. */
+  override alarm(): Promise<void> {
+    return this.runQueue();
+  }
+
+  private async runQueue(): Promise<void> {
+    const { queue } = this.app.core;
+    const { storage } = this.ctx;
+    await queue.runPending?.();
+    const alarm = await storage.getAlarm();
+    const next = await queue.nextDue?.();
+    // Setting it counts as a write, and most requests change nothing about it.
+    if (next && Date.parse(next) !== alarm) await storage.setAlarm(Date.parse(next));
   }
 
   runJobs(): Promise<string[]> {

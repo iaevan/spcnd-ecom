@@ -7,6 +7,8 @@ export const internet = {
   status: 'succeeded',
   requests: [] as { url: string; body: string }[],
   mails: [] as EmailMessage[],
+  /** How many of the next emails the mail service turns down. */
+  refusedMails: 0,
   fetch: (async (url: string, init: RequestInit = {}) => {
     const body = String(init.body ?? '');
     internet.requests.push({ url, body });
@@ -49,7 +51,12 @@ export class Shop extends SpcndShop<ShopBindings> {
       },
       logger: { log: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet },
       email: { send: async () => {} },
-      marketingEmail: { send: async (mail: EmailMessage) => void internet.mails.push(mail) },
+      marketingEmail: {
+        send: async (mail: EmailMessage) => {
+          if (internet.refusedMails-- > 0) throw new Error('Try again later');
+          internet.mails.push(mail);
+        },
+      },
       webhooks: { fetch: internet.fetch },
       payments: {
         gateways: [

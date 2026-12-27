@@ -55,11 +55,19 @@ for (const db of databases) {
       for (const name of ['ada', 'bob', 'cy', 'new']) {
         answers.push(await shop.signUp(`${name}@example.com`));
       }
+      // Each gets a cart of their own, whether or not we know them.
+      for (const { headers } of answers) {
+        expect(headers['set-cookie']).toMatch(/^spcnd_session=t_/);
+        headers['set-cookie'] = '';
+      }
       for (const answer of answers) {
         expect(answer).toEqual(answers[0]);
         expect(answer).toMatchObject({ status: 200, body: ANSWER });
       }
-      expect(answers[0]?.headers['set-cookie']).toBeUndefined();
+      // Without reminders, nobody needs to know whose cart it is.
+      await shop.staff('PUT', '/marketing/settings', { cartReminders: 0 });
+      const { headers } = await shop.signUp('dee@example.com');
+      expect(headers['set-cookie']).toBeUndefined();
     });
 
     it("takes someone off with Gmail's own button, which sends no cookie", async () => {

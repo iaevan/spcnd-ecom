@@ -1,6 +1,6 @@
 import type { SettingsService } from '@spacendigital/core';
 import { escapeHtml, textOn, themeOf } from './html.js';
-import type { Words } from './settings.js';
+import { type Words, agreement } from './settings.js';
 import type { DisplayWords } from './tables.js';
 
 /** What a display has to say. */
@@ -32,7 +32,7 @@ export function wordsOf({ words: own }: Content, words: Words, shop: string) {
     title: pick(own?.title, words.formTitle),
     text: pick(own?.text, words.formText),
     button: pick(own?.button, words.formButton),
-    promise: pick(own?.promise, words.promise),
+    promise: agreement(pick(own?.promise, words.promise), words),
   };
 }
 

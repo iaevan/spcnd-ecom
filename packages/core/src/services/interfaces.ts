@@ -266,6 +266,8 @@ export interface QueueAdapter {
   process(queue: string, handler: (job: QueueJob) => Promise<void>): void;
   /** Run what is due now. Left out by queues that have a runner of their own. */
   runPending?(): Promise<number>;
+  /** When the next job is due, for a server that sleeps until then. Null when none waits. */
+  nextDue?(): Promise<string | null>;
 }
 
 // --- Sessions --------------------------------------------------------------

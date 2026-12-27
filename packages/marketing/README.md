@@ -1,7 +1,8 @@
 # @spacendigital/marketing
 
 An email list that people join and leave by themselves, with a record of what each of them agreed to,
-a bar across the page for what everyone should know, and a pop-up that knows its place.
+a bar across the page for what everyone should know, a pop-up that knows its place, and a reminder for
+subscribers who left something in their cart.
 A shop without this package does exactly what it did before.
 
 ```ts
@@ -184,6 +185,36 @@ When the mail service refuses an email, it's tried again. When nobody knows whet
 one email too few is better than the same one twice. Resend also gets a key that stops a repeat. A
 transport of your own should throw `EmailRefusedError` when an email certainly didn't go out.
 
+## The cart reminder
+
+Someone on the list who leaves something in their cart gets one email about it, four hours after they
+last touched the cart. It shows what's in there, at the prices of the moment, and a button that puts it
+in the cart of whatever device they open it on. That button works for 30 days.
+
+It goes only to people on the list. Typing an address at checkout isn't agreeing. The sentence beside
+the address says that there are reminders (`promiseCart`), and is kept with what they agreed to.
+
+**Whose cart is it?** The one in the browser where they signed up, for the two days that a cart lives,
+and the one in their account when they're signed in with that address. A sign-up therefore gives the
+browser the shop's own cart cookie, if it has none. What's in other people's carts is never kept. When a
+subscriber passes the link on, a friend gets the products, but whose cart that is doesn't change.
+
+There is no email when
+
+- they ordered since, on any device, or emptied the cart. An order that still waits for its payment
+  doesn't count,
+- everything in it is sold out or no longer for sale,
+- they had one in the last 24 hours, or left the list,
+- the shop has no postal address, like for the welcome email.
+
+| In `PUT /settings` | |
+| --- | --- |
+| `cartReminders` | `1` unless changed. `2` sends another one a day after the first, if the cart is still as it was. `0` is none |
+| `cartHours` | How long to wait, from 1 to 20 hours. `4` unless changed |
+
+A cart lives for two days, unless the shop's `session_expiration_seconds` says otherwise. A reminder
+needs it to be there still.
+
 ## At checkout
 
 A box to tick, never ticked beforehand. Put it in the form for ordering:
@@ -221,15 +252,16 @@ link, work without a login or a cookie. Whoever left stays off until they sign u
 | `GET /api/store/marketing/script.js`, `over.js` | The script for shops without a framework, and what it loads for a bar or a pop-up |
 | `POST /api/store/marketing/signups` | `email`, and `display` or `form` to say where it happened. As JSON it answers `{ message, code }`. A plain form without JavaScript gets a page. Hide a field called `website`: who fills it in is a machine |
 | `GET`, `POST /api/store/marketing/confirm?t=…` | The page with the button, and the button |
-| `GET`, `POST /api/store/marketing/leave?t=…` | The same for leaving |
+| `GET /api/store/marketing/cart?t=…` | The button in a cart reminder: fills the visitor's cart and goes on to `/cart` |
+| `GET`, `POST /api/store/marketing/leave?t=…` | The page and the button for leaving |
 
 | For staff, under `/api/v1/marketing` | |
 | --- | --- |
 | `GET /people` | The list, newest first: `status`, `search`, `page`, `per_page` |
-| `GET /people/{id}` | One person, with everything they agreed to, their codes and the emails they got |
+| `GET /people/{id}` | One person, with everything they agreed to, their codes, the emails they got and the carts they left |
 | `POST /people/{id}/leave` | Take someone off |
 | `GET`, `POST /displays`, and `GET`, `PUT`, `DELETE /displays/{id}` | What the shop shows, with what its codes sold |
-| `GET`, `PUT /settings` | `confirm`, `welcome`, `rememberDays`, `quietPages`, and `words`: every text that a shopper reads |
+| `GET`, `PUT /settings` | `confirm`, `welcome`, `cartReminders`, `cartHours`, `rememberDays`, `quietPages`, and `words`: every text that a shopper reads |
 
 A visitor can send ten sign-ups in ten minutes. That needs `x-forwarded-for`, which the server in front
 of the shop sets. Without it there is no such limit, only the three emails a day for each address.

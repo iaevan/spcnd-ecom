@@ -9,16 +9,18 @@ const MAX_TRIES = 3;
 const RESERVED_SECONDS = 5 * 60;
 const BATCH = 100;
 
-const fromNow = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const after = (time: number, seconds: number) => new Date(time + seconds * 1000).toISOString();
+const fromNow = (seconds: number) => after(Date.now(), seconds);
 
 /**
  * Jobs wait in the `queue_jobs` table, so they survive a restart, several
  * servers can share the work, and a job added in a transaction exists only if
  * that transaction is saved. It has no timer of its own: the scheduled jobs call
- * `runPending()`, and on Cloudflare every request does too.
+ * `runPending()`. On Cloudflare every request does too, and an alarm at `nextDue()`.
  */
 export class DbQueueAdapter implements QueueAdapter {
   private readonly handlers = new Map<string, (job: QueueJob) => Promise<void>>();
+  private readonly rounds = new Set<Promise<number>>();
 
   constructor(private readonly deps: { db: SpcndDb; log: Logger }) {}
 
@@ -41,6 +43,16 @@ export class DbQueueAdapter implements QueueAdapter {
 
   /** Runs every job that is due by now, once. Returns how many went well. */
   async runPending(): Promise<number> {
+    const round = this.runDue();
+    this.rounds.add(round);
+    try {
+      return await round;
+    } finally {
+      this.rounds.delete(round);
+    }
+  }
+
+  private async runDue(): Promise<number> {
     const now = nowIso();
     let ran = 0;
     let due: number[];
@@ -52,6 +64,25 @@ export class DbQueueAdapter implements QueueAdapter {
       }
     } while (due.length === BATCH);
     return ran;
+  }
+
+  /** Waits for what runs here at the moment, since that may have to be tried again soon. */
+  async nextDue(): Promise<string | null> {
+    if (this.handlers.size === 0) return null;
+    await Promise.allSettled(this.rounds);
+    const { drizzle, schema } = this.deps.db;
+    const { queue, availableAt, reservedAt } = schema.queueJobs;
+    // Those that another server runs were due before the others, so they come first.
+    const rows = await drizzle
+      .select({ availableAt, reservedAt })
+      .from(schema.queueJobs)
+      .where(inArray(queue, [...this.handlers.keys()]))
+      .orderBy(asc(availableAt))
+      .limit(BATCH);
+    const due = rows.map((row) =>
+      row.reservedAt ? after(Date.parse(row.reservedAt), RESERVED_SECONDS) : row.availableAt,
+    );
+    return due.sort()[0] ?? null;
   }
 
   private async dueBy(now: string): Promise<number[]> {

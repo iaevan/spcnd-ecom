@@ -140,6 +140,36 @@ for (const db of databases) {
       expect(done).toEqual([{ in: 'an hour' }]);
     });
 
+    it('says when the next job is due, for a server that sleeps until then', async () => {
+      const { core } = await startServer();
+      const { queue } = core;
+      const secondsLeft = async () => {
+        const next = await queue.nextDue?.();
+        return next && Math.round((Date.parse(next) - Date.now()) / 1000);
+      };
+      await queue.enqueue('nobody does these', {});
+      expect(await secondsLeft()).toBeNull();
+
+      queue.process('test', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        throw new Error('Try again');
+      });
+      await queue.enqueue('test', {}, 3600);
+      await queue.enqueue('test', {}, 600);
+      expect(await secondsLeft()).toBe(600);
+      // It fails, and has another try two seconds later.
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 601 * 1000 });
+      void queue.runPending?.();
+      expect(await secondsLeft()).toBe(2);
+
+      // Another server may die with a job in its hands. It has five minutes for one.
+      const other = await startServer();
+      other.core.queue.process('test', () => NEVER);
+      vi.setSystemTime(Date.now() + 3 * 1000);
+      void other.core.queue.runPending?.();
+      await vi.waitFor(async () => expect(await secondsLeft()).toBe(300));
+    });
+
     it('finishes what a server was doing when it died, unless that kills this one too', async () => {
       const dead = await startServer();
       dead.core.queue.process('test', () => NEVER);
