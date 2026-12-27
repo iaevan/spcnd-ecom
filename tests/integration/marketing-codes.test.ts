@@ -162,7 +162,8 @@ for (const db of databases) {
       expect(await ada.total()).toBe(100);
 
       const bob = await shopper();
-      later(31 * DAY);
+      // The last day has to be over everywhere on earth, so up to a day and a half more.
+      later(32 * DAY);
       expect((await bob.enter(code)).body.message).toContain('expired');
     });
 
