@@ -38,6 +38,7 @@ describe('sqlite migrations', () => {
     const db = await freshDb();
     const rolled = await rollback(db, 0);
     expect(rolled).toEqual([
+      '0005_refund_lines',
       '0004_product_extras',
       '0003_sale_dates',
       '0002_search',

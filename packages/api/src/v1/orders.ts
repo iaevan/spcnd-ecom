@@ -4,17 +4,23 @@ import {
   type OrderListQuery,
   PAYMENT_SERVICE,
   SpcndError,
+  refundedByLine,
 } from '@spacendigital/core';
-import { ORDER_STATUSES, type OrderStatus } from '@spacendigital/types';
+import { Money, ORDER_STATUSES, type OrderStatus } from '@spacendigital/types';
+import type { Context } from 'hono';
 import { createRouter, intParam, manyAnswer, pageQuery, setListHeaders } from '../shared.js';
 import {
   type Reader,
   id as anId,
   date,
   entry,
+  flag,
   jsonBody,
+  list,
+  number,
   oneOf,
   optional,
+  price,
   readFields,
   someIds,
   text,
@@ -38,6 +44,29 @@ const readQuery = entry({
   orderby: oneOf(ORDER_ORDERS),
   order: oneOf(['asc', 'desc']),
 });
+
+const amountMinor = number({ min: 0, max: Number.MAX_SAFE_INTEGER, whole: true });
+
+const refundFields = {
+  amount: price,
+  reason: optional(text(5000)),
+  refundedBy: optional(anId),
+  refundedPayment: flag,
+  apiRefund: flag,
+  restock: flag,
+  lineItems: list(
+    entry({
+      orderItemId: anId,
+      quantity: number({ min: 0, whole: true }),
+      totalMinor: amountMinor,
+      taxMinor: amountMinor,
+    }),
+  ),
+};
+
+async function refundInput(c: Context): Promise<CreateRefundInput & { apiRefund?: boolean }> {
+  return readFields(await jsonBody(c), refundFields);
+}
 
 /** /api/v1 orders + notes + refunds + status transitions. */
 export function orderRoutes() {
@@ -82,9 +111,12 @@ export function orderRoutes() {
     const id = intParam(c, 'id');
     const order = await core.orders.get(id);
     const payments = core.container.tryResolve(PAYMENT_SERVICE);
+    const refunded = refundedByLine(await core.orders.getRefunds(id));
+    const nothing = { quantity: 0, totalMinor: 0, taxMinor: 0 };
+    const items = await core.orders.getItems(id);
     return c.json({
       ...order,
-      items: await core.orders.getItems(id),
+      items: items.map((item) => ({ ...item, refunded: refunded.get(item.id) ?? nothing })),
       /** Whether `apiRefund` can send money back through the order's gateway. */
       gatewayRefunds: (await payments?.supports(order.paymentMethod, 'refunds')) ?? false,
     });
@@ -141,18 +173,25 @@ export function orderRoutes() {
     return c.json(await c.get('core').orders.getRefunds(intParam(c, 'id')));
   });
 
+  /** What a refund would come to, line by line. Nothing is paid or saved. */
+  app.post('/orders/:id/refunds/calculate', async (c) => {
+    const core = c.get('core');
+    const order = await core.orders.get(intParam(c, 'id'));
+    const { amountMinor, lines } = await core.orders.planRefund(order, await refundInput(c));
+    return c.json({ amountMinor, lines });
+  });
+
   app.post('/orders/:id/refunds', async (c) => {
     const core = c.get('core');
     const id = intParam(c, 'id');
-    const body = (await c.req.json()) as CreateRefundInput & { apiRefund?: boolean };
-    const { apiRefund, ...input } = body;
+    const { apiRefund, ...input } = await refundInput(c);
     if (apiRefund) {
       // WC api_refund: charge the refund back through the order's gateway first;
       // if the gateway refuses, no refund row is written.
       const order = await core.orders.get(id);
       const payments = core.container.tryResolve(PAYMENT_SERVICE);
       if (!payments) throw new SpcndError('No payment service configured.', 'refund_failed', 400);
-      const { amountMinor } = await core.orders.checkRefundAmount(order, input.amount);
+      const { amountMinor } = await core.orders.planRefund(order, input);
       const result = await payments.processRefund(
         order.paymentMethod,
         order,
@@ -169,7 +208,8 @@ export function orderRoutes() {
           400,
         );
       }
-      const refund = { ...input, refundedPayment: true };
+      const amount = Money.fromMinor(amountMinor).toDbString();
+      const refund = { ...input, amount, refundedPayment: true };
       return c.json(await core.orders.createRefund(id, refund, result.sent), 201);
     }
     return c.json(await core.orders.createRefund(id, input), 201);

@@ -54,6 +54,13 @@ export {
   type OrderSummary,
 } from './orders/order-list.js';
 export type { GatewayRefund } from './orders/gateway-refunds.js';
+export {
+  type RefundLine,
+  type RefundLineInput,
+  type RefundedAmounts,
+  linesOf,
+  refundedByLine,
+} from './orders/refund-lines.js';
 export { STOCK_HOLD_KEY_PREFIX } from './orders/stock-holds.js';
 export * from './sessions/session-service.js';
 export * from './webhooks/webhook-service.js';

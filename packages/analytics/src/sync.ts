@@ -1,4 +1,10 @@
-import type { AnalyticsSync } from '@spacendigital/core';
+import {
+  type AnalyticsSync,
+  type Order,
+  type OrderItem,
+  type RefundLine,
+  linesOf,
+} from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
 import { and, asc, eq, inArray, lt, ne } from 'drizzle-orm';
@@ -14,6 +20,25 @@ export const REPORTING_STATUSES = ['processing', 'completed', 'on-hold'] as cons
 
 const minor = (value: string | null) => Money.fromDb(value).minor;
 const toDb = (m: number) => Money.fromMinor(m).toDbString();
+
+/** An amount in the same parts as `weights`. The biggest takes what rounding leaves. */
+function inParts(amount: number, weights: [string, number][]): [string, number][] {
+  const whole = weights.reduce((sum, [, weight]) => sum + weight, 0);
+  if (whole === 0) return [];
+  const [biggest, ...others] = [...weights].sort(([, a], [, b]) => b - a);
+  const parts = others.map(([key, weight]): [string, number] => [
+    key,
+    Math.round((amount * weight) / whole),
+  ]);
+  const rest = parts.reduce((left, [, part]) => left - part, amount);
+  return biggest ? [[biggest[0], rest], ...parts] : [];
+}
+
+/** An item that didn't come back is still paid for by the shop. */
+function costGivenBack(item: OrderItem, line: RefundLine): string | null {
+  if (item.cost === null) return null;
+  return toDb(line.restocked ? -minor(item.cost) * line.quantity : 0);
+}
 
 export class DbAnalyticsSync implements AnalyticsSync {
   /** Rebuild order_stats + order_product/tax/coupon_lookup for one order. */
@@ -71,7 +96,6 @@ export class DbAnalyticsSync implements AnalyticsSync {
     // items total (WC's product lookup semantics).
     const itemsTotalMinor = lineItems.reduce((sum, i) => sum + minor(i.total), 0);
     for (const item of lineItems) {
-      if (!item.productId) continue;
       const lineTotal = minor(item.total);
       const share = itemsTotalMinor > 0 ? lineTotal / itemsTotalMinor : 0;
       await tx.drizzle.insert(s.orderProductLookup).values({
@@ -85,9 +109,11 @@ export class DbAnalyticsSync implements AnalyticsSync {
         taxTotal: item.totalTax ?? '0.0000',
         shippingTotal: toDb(Math.round(shippingMinor * share)),
         couponAmount: toDb(Math.max(0, minor(item.subtotal) - lineTotal)),
+        cost: item.cost === null ? null : toDb(minor(item.cost) * (item.quantity ?? 0)),
         dateCreated: order.dateCreated,
       });
     }
+    await this.syncRefunds(tx, order, items);
 
     for (const item of items.filter((i) => i.type === 'tax')) {
       const rateId = Number(item.metaData?.find((m) => m.key === 'rate_id')?.value ?? 0);
@@ -117,6 +143,56 @@ export class DbAnalyticsSync implements AnalyticsSync {
         discountAmount: item.total ?? '0.0000',
         discountAmountTax: item.totalTax ?? '0.0000',
       });
+    }
+  }
+
+  /** Minus rows, on the day of the refund, for the items and the tax that were given back. */
+  private async syncRefunds(tx: SpcndDb, order: Order, items: OrderItem[]): Promise<void> {
+    const s = tx.schema;
+    const refunds = await tx.drizzle
+      .select()
+      .from(s.orderRefunds)
+      .where(eq(s.orderRefunds.orderId, order.id))
+      .orderBy(asc(s.orderRefunds.id));
+    const byId = new Map(items.map((item) => [item.id, item]));
+    for (const refund of refunds) {
+      const on = { orderId: order.id, refundId: refund.id, dateCreated: refund.dateCreated };
+      const taxes = new Map<string, { orderTax: number; shippingTax: number }>();
+      for (const line of linesOf(refund)) {
+        const item = byId.get(line.orderItemId);
+        if (!item) continue;
+        if (item.type === 'line_item') {
+          await tx.drizzle.insert(s.orderProductLookup).values({
+            ...on,
+            orderItemId: item.id,
+            productId: item.productId,
+            variationId: item.variationId,
+            customerId: order.customerId,
+            qty: -line.quantity,
+            totalSales: toDb(-line.totalMinor),
+            taxTotal: toDb(-line.taxMinor),
+            cost: costGivenBack(item, line),
+          });
+        }
+        const rates = Object.entries(item.taxes?.total ?? {});
+        for (const [rate, tax] of inParts(
+          line.taxMinor,
+          rates.map(([rate, amount]) => [rate, minor(amount)]),
+        )) {
+          const sum = taxes.get(rate) ?? { orderTax: 0, shippingTax: 0 };
+          sum[item.type === 'shipping' ? 'shippingTax' : 'orderTax'] += tax;
+          taxes.set(rate, sum);
+        }
+      }
+      for (const [rate, { orderTax, shippingTax }] of taxes) {
+        await tx.drizzle.insert(s.orderTaxLookup).values({
+          ...on,
+          taxRateId: Number(rate),
+          orderTax: toDb(-orderTax),
+          shippingTax: toDb(-shippingTax),
+          totalTax: toDb(-orderTax - shippingTax),
+        });
+      }
     }
   }
 

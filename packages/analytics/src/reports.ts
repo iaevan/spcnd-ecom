@@ -1,7 +1,20 @@
 import { runningLow } from '@spacendigital/core';
 import type { SpcndDb } from '@spacendigital/db';
 import { Money } from '@spacendigital/types';
-import { type SQL, and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import {
+  type Column,
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  sql,
+} from 'drizzle-orm';
 import { REPORTING_STATUSES } from './sync.js';
 
 /**
@@ -33,24 +46,81 @@ function aggMinor(dialect: SpcndDb['dialect'], value: string | number | null): n
 
 const countedStatuses = (range: ReportRange) => range.statuses ?? [...REPORTING_STATUSES];
 
-function statsConds(db: SpcndDb, range: ReportRange) {
-  const s = db.schema;
-  const conds = [inArray(s.orderStats.status, countedStatuses(range))];
-  if (range.after) conds.push(gte(s.orderStats.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderStats.dateCreated, range.before));
+/**
+ * Which rows a report counts: those of orders that count as sales, joined as
+ * order_stats, by the day they were written. For a refund that's its own day.
+ */
+function counted(db: SpcndDb, range: ReportRange, date: Column = db.schema.orderStats.dateCreated) {
+  const conds = [inArray(db.schema.orderStats.status, countedStatuses(range))];
+  if (range.after) conds.push(gte(date, range.after));
+  if (range.before) conds.push(lte(date, range.before));
   return and(...conds);
+}
+
+/** What items brought in and what they cost. Whatever came back is taken off. */
+function salesSums(db: SpcndDb) {
+  const { orderProductLookup: sold } = db.schema;
+  return {
+    itemsSold: sql<number>`sum(${sold.qty})`,
+    netRevenue: sql<string>`sum(${sold.totalSales})`,
+    cost: sql<string | null>`sum(${sold.cost})`,
+    withoutCost: sql<string>`sum(case when ${sold.cost} is null then ${sold.totalSales} else 0 end)`,
+  };
+}
+
+function salesFigures(
+  db: SpcndDb,
+  row: {
+    itemsSold: number;
+    netRevenue: string | null;
+    cost: string | null;
+    withoutCost: string | null;
+  },
+) {
+  const netRevenueMinor = aggMinor(db.dialect, row.netRevenue);
+  const withoutCostMinor = aggMinor(db.dialect, row.withoutCost);
+  return {
+    itemsSold: Number(row.itemsSold ?? 0),
+    netRevenueMinor,
+    ...profit(netRevenueMinor, withoutCostMinor, db.dialect, row.cost),
+  };
+}
+
+/** Only sales with a known cost count, or a missing one would look like profit. */
+function profit(
+  netRevenueMinor: number,
+  withoutCostMinor: number,
+  dialect: SpcndDb['dialect'],
+  cost: string | null,
+): { costMinor: number | null; profitMinor: number | null; withoutCostMinor: number } {
+  if (cost === null) return { costMinor: null, profitMinor: null, withoutCostMinor };
+  const costMinor = aggMinor(dialect, cost);
+  return {
+    costMinor,
+    profitMinor: netRevenueMinor - withoutCostMinor - costMinor,
+    withoutCostMinor,
+  };
 }
 
 export interface RevenueReport {
   ordersCount: number;
+  /** Without the ones that came back. */
   numItemsSold: number;
+  /** All that was paid, before refunds. */
   grossSalesMinor: number;
+  refundsMinor: number;
+  /** What is left: `netRevenueMinor`, `taxesMinor` and `shippingMinor` together. */
+  totalSalesMinor: number;
   netRevenueMinor: number;
   taxesMinor: number;
   shippingMinor: number;
-  refundsMinor: number;
-  totalSalesMinor: number;
   avgOrderValueMinor: number;
+  /** What the sold items cost the shop; `null` as long as no cost is known. */
+  costMinor: number | null;
+  /** The net revenue less the cost. Payment fees and postage aren't in it. */
+  profitMinor: number | null;
+  /** Net sales of items with no cost filled in. They're left out of the profit. */
+  withoutCostMinor: number;
   /** Per calendar day (UTC). */
   intervals: {
     date: string;
@@ -63,54 +133,72 @@ export interface RevenueReport {
 /** 1. Revenue. */
 export async function revenueReport(db: SpcndDb, range: ReportRange = {}): Promise<RevenueReport> {
   const s = db.schema;
-  const rows = await db.drizzle.select().from(s.orderStats).where(statsConds(db, range));
-  // Only refunds of the orders above: one refunded in full has left the sales already.
-  const refundConds = [inArray(s.orderStats.status, countedStatuses(range))];
-  if (range.after) refundConds.push(gte(s.orderRefunds.dateCreated, range.after));
-  if (range.before) refundConds.push(lte(s.orderRefunds.dateCreated, range.before));
+  const rows = await db.drizzle.select().from(s.orderStats).where(counted(db, range));
+  // Only refunds of orders that count: one refunded in full has left the sales already.
   const refunds = await db.drizzle
-    .select({ amount: s.orderRefunds.amount })
+    .select({
+      amount: s.orderRefunds.amount,
+      tax: s.orderRefunds.taxTotal,
+      shipping: s.orderRefunds.shippingTotal,
+      dateCreated: s.orderRefunds.dateCreated,
+    })
     .from(s.orderRefunds)
     .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderRefunds.orderId))
-    .where(and(...refundConds));
+    .where(counted(db, range, s.orderRefunds.dateCreated));
+  const [sold] = await db.drizzle
+    .select(salesSums(db))
+    .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
+    .where(counted(db, range, s.orderProductLookup.dateCreated));
 
-  const intervals = new Map<
-    string,
-    { ordersCount: number; grossSalesMinor: number; netRevenueMinor: number }
-  >();
-  let gross = 0;
-  let net = 0;
-  let taxes = 0;
-  let shipping = 0;
-  let items = 0;
+  const days = new Map<string, Omit<RevenueReport['intervals'][number], 'date'>>();
+  const dayOf = (date: string) => {
+    const day = days.get(date.slice(0, 10)) ?? {
+      ordersCount: 0,
+      grossSalesMinor: 0,
+      netRevenueMinor: 0,
+    };
+    days.set(date.slice(0, 10), day);
+    return day;
+  };
+  const sums = { gross: 0, net: 0, taxes: 0, shipping: 0, refunds: 0 };
   for (const row of rows) {
-    gross += minor(row.totalSales);
-    net += minor(row.netTotal);
-    taxes += minor(row.taxTotal);
-    shipping += minor(row.shippingTotal);
-    items += row.numItemsSold;
-    const day = row.dateCreated.slice(0, 10);
-    const bucket = intervals.get(day) ?? { ordersCount: 0, grossSalesMinor: 0, netRevenueMinor: 0 };
-    bucket.ordersCount++;
-    bucket.grossSalesMinor += minor(row.totalSales);
-    bucket.netRevenueMinor += minor(row.netTotal);
-    intervals.set(day, bucket);
+    sums.gross += minor(row.totalSales);
+    sums.net += minor(row.netTotal);
+    sums.taxes += minor(row.taxTotal);
+    sums.shipping += minor(row.shippingTotal);
+    const day = dayOf(row.dateCreated);
+    day.ordersCount++;
+    day.grossSalesMinor += minor(row.totalSales);
+    day.netRevenueMinor += minor(row.netTotal);
   }
-  // Row values come through the drizzle money mapper (strings) — not SQL sums.
-  const refundsMinor = refunds.reduce((sum, r) => sum + minor(r.amount), 0);
+  for (const row of refunds) {
+    const net = minor(row.amount) - minor(row.tax) - minor(row.shipping);
+    sums.refunds += minor(row.amount);
+    sums.net -= net;
+    sums.taxes -= minor(row.tax);
+    sums.shipping -= minor(row.shipping);
+    dayOf(row.dateCreated).netRevenueMinor -= net;
+  }
   return {
     ordersCount: rows.length,
-    numItemsSold: items,
-    grossSalesMinor: gross,
-    netRevenueMinor: net,
-    taxesMinor: taxes,
-    shippingMinor: shipping,
-    refundsMinor,
-    totalSalesMinor: gross - refundsMinor,
-    avgOrderValueMinor: rows.length > 0 ? Math.round(gross / rows.length) : 0,
-    intervals: [...intervals.entries()]
+    numItemsSold: Number(sold?.itemsSold ?? 0),
+    grossSalesMinor: sums.gross,
+    refundsMinor: sums.refunds,
+    totalSalesMinor: sums.gross - sums.refunds,
+    netRevenueMinor: sums.net,
+    taxesMinor: sums.taxes,
+    shippingMinor: sums.shipping,
+    avgOrderValueMinor: rows.length > 0 ? Math.round(sums.gross / rows.length) : 0,
+    ...profit(
+      sums.net,
+      aggMinor(db.dialect, sold?.withoutCost ?? null),
+      db.dialect,
+      sold?.cost ?? null,
+    ),
+    intervals: [...days.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, bucket]) => ({ date, ...bucket })),
+      .map(([date, day]) => ({ date, ...day })),
   };
 }
 
@@ -128,28 +216,24 @@ export async function ordersReport(db: SpcndDb, range: ReportRange = {}) {
 /** 3. Products: items sold + net revenue per product. */
 export async function productsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       productId: s.orderProductLookup.productId,
       name: s.products.name,
-      itemsSold: sql<number>`sum(${s.orderProductLookup.qty})`,
-      netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
-      ordersCount: sql<number>`count(distinct ${s.orderProductLookup.orderId})`,
+      ...salesSums(db),
+      ordersCount: sql<number>`count(distinct case when ${s.orderProductLookup.refundId} is null then ${s.orderProductLookup.orderId} end)`,
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(s.products, eq(s.products.id, s.orderProductLookup.productId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(counted(db, range, s.orderProductLookup.dateCreated))
     .groupBy(s.orderProductLookup.productId, s.products.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);
   return rows.map((r) => ({
     productId: r.productId,
     name: r.name,
-    itemsSold: Number(r.itemsSold),
-    netRevenueMinor: aggMinor(db.dialect, r.netRevenue),
+    ...salesFigures(db, r),
     ordersCount: Number(r.ordersCount),
   }));
 }
@@ -157,40 +241,33 @@ export async function productsReport(db: SpcndDb, range: ReportRange = {}, limit
 /** 4. Categories: rollup of product sales per category. */
 export async function categoriesReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       categoryId: s.productCategoryMap.categoryId,
       name: s.productCategories.name,
-      itemsSold: sql<number>`sum(${s.orderProductLookup.qty})`,
-      netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
+      ...salesSums(db),
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(
       s.productCategoryMap,
       eq(s.productCategoryMap.productId, s.orderProductLookup.productId),
     )
     .innerJoin(s.productCategories, eq(s.productCategories.id, s.productCategoryMap.categoryId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(counted(db, range, s.orderProductLookup.dateCreated))
     .groupBy(s.productCategoryMap.categoryId, s.productCategories.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);
   return rows.map((r) => ({
     categoryId: r.categoryId,
     name: r.name,
-    itemsSold: Number(r.itemsSold),
-    netRevenueMinor: aggMinor(db.dialect, r.netRevenue),
+    ...salesFigures(db, r),
   }));
 }
 
 /** 5. Coupons: usage + discounted amount per coupon. */
 export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderCouponLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderCouponLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       couponId: s.orderCouponLookup.couponId,
@@ -199,8 +276,9 @@ export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit 
       amount: sql<string>`sum(${s.orderCouponLookup.discountAmount})`,
     })
     .from(s.orderCouponLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderCouponLookup.orderId))
     .innerJoin(s.coupons, eq(s.coupons.id, s.orderCouponLookup.couponId))
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .where(counted(db, range, s.orderCouponLookup.dateCreated))
     .groupBy(s.orderCouponLookup.couponId, s.coupons.code)
     .orderBy(desc(sql`sum(${s.orderCouponLookup.discountAmount})`))
     .limit(limit);
@@ -215,19 +293,17 @@ export async function couponsReport(db: SpcndDb, range: ReportRange = {}, limit 
 /** 6. Taxes: per-rate totals. */
 export async function taxesReport(db: SpcndDb, range: ReportRange = {}) {
   const s = db.schema;
-  const conds = [];
-  if (range.after) conds.push(gte(s.orderTaxLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderTaxLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       taxRateId: s.orderTaxLookup.taxRateId,
-      ordersCount: sql<number>`count(distinct ${s.orderTaxLookup.orderId})`,
+      ordersCount: sql<number>`count(distinct case when ${s.orderTaxLookup.refundId} is null then ${s.orderTaxLookup.orderId} end)`,
       orderTax: sql<string>`sum(${s.orderTaxLookup.orderTax})`,
       shippingTax: sql<string>`sum(${s.orderTaxLookup.shippingTax})`,
       totalTax: sql<string>`sum(${s.orderTaxLookup.totalTax})`,
     })
     .from(s.orderTaxLookup)
-    .where(conds.length > 0 ? and(...conds) : undefined)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderTaxLookup.orderId))
+    .where(counted(db, range, s.orderTaxLookup.dateCreated))
     .groupBy(s.orderTaxLookup.taxRateId);
   return rows.map((r) => ({
     taxRateId: r.taxRateId,
@@ -313,20 +389,22 @@ export async function downloadsReport(db: SpcndDb, limit = 25) {
 /** 10. Variations: items sold + revenue per variation. */
 export async function variationsReport(db: SpcndDb, range: ReportRange = {}, limit = 25) {
   const s = db.schema;
-  const conds = [sql`${s.orderProductLookup.variationId} IS NOT NULL`];
-  if (range.after) conds.push(gte(s.orderProductLookup.dateCreated, range.after));
-  if (range.before) conds.push(lte(s.orderProductLookup.dateCreated, range.before));
   const rows = await db.drizzle
     .select({
       variationId: s.orderProductLookup.variationId,
       productId: s.orderProductLookup.productId,
       name: s.products.name,
-      itemsSold: sql<number>`sum(${s.orderProductLookup.qty})`,
-      netRevenue: sql<string>`sum(${s.orderProductLookup.totalSales})`,
+      ...salesSums(db),
     })
     .from(s.orderProductLookup)
+    .innerJoin(s.orderStats, eq(s.orderStats.orderId, s.orderProductLookup.orderId))
     .innerJoin(s.products, eq(s.products.id, s.orderProductLookup.productId))
-    .where(and(...conds))
+    .where(
+      and(
+        counted(db, range, s.orderProductLookup.dateCreated),
+        isNotNull(s.orderProductLookup.variationId),
+      ),
+    )
     .groupBy(s.orderProductLookup.variationId, s.orderProductLookup.productId, s.products.name)
     .orderBy(desc(sql`sum(${s.orderProductLookup.qty})`))
     .limit(limit);
@@ -334,8 +412,7 @@ export async function variationsReport(db: SpcndDb, range: ReportRange = {}, lim
     variationId: r.variationId,
     productId: r.productId,
     name: r.name,
-    itemsSold: Number(r.itemsSold),
-    netRevenueMinor: aggMinor(db.dialect, r.netRevenue),
+    ...salesFigures(db, r),
   }));
 }
 
