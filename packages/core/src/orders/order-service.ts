@@ -84,6 +84,7 @@ import {
   listOrders,
   summarizeOrders,
 } from './order-list.js';
+import { type RefundLine, type RefundLineInput, linesOf, planLines } from './refund-lines.js';
 import { findShortage, holdStock, lockItems, releaseHeldStock, stockNeeds } from './stock-holds.js';
 
 export interface CreateOrderInput {
@@ -105,14 +106,23 @@ export interface CreateOrderInput {
 }
 
 export interface CreateRefundInput {
-  amount: string;
+  /** Left out, it's what the lines come to. */
+  amount?: string;
   reason?: string;
   refundedBy?: number | null;
   refundedPayment?: boolean;
-  /** Per-line refunds: order_item id → { qty, totalMinor }. */
-  lineItems?: { orderItemId: number; quantity: number; totalMinor: number }[];
-  /** Restore stock for refunded line quantities. */
+  /** What the money is for. The rest of the amount, if any, is for the order as a whole. */
+  lineItems?: RefundLineInput[];
+  /** Put the refunded items back in stock. */
   restock?: boolean;
+}
+
+export interface RefundPlan {
+  amountMinor: number;
+  alreadyRefunded: number;
+  lines: RefundLine[];
+  /** How much of the amount is shipping. */
+  shippingMinor: number;
 }
 
 interface Deps {
@@ -351,6 +361,7 @@ export class OrderService {
         totalTax: '0.0000',
         taxClass: variation?.taxClass || product.taxClass,
         taxStatus: variation?.taxStatus ?? product.taxStatus,
+        cost: variation?.cost ?? product.cost,
         taxes: { total: {}, subtotal: {} },
         metaData: [],
       }),
@@ -455,6 +466,7 @@ export class OrderService {
         totalTax: minorToDb(line.totalTaxMinor),
         taxClass: line.variationRow?.taxClass || line.product.taxClass,
         taxStatus: line.variationRow?.taxStatus ?? line.product.taxStatus,
+        cost: line.variationRow?.cost ?? line.product.cost,
         taxes: {
           total: mapMinorToDb(line.taxesByRate),
           subtotal: mapMinorToDb(line.subtotalTaxesByRate),
@@ -1003,11 +1015,16 @@ export class OrderService {
     const s = db.schema;
     if (!(await this.hasEvent(orderId, 'stock_reduced'))) return;
     const items = await this.getItems(orderId, ['line_item']);
+    const back = (await this.getRefunds(orderId)).flatMap(linesOf).filter((l) => l.restocked);
     for (const item of items) {
-      if (!item.productId || !item.quantity) continue;
+      // What a refund put back on the shelf is there already.
+      const quantity = back
+        .filter((line) => line.orderItemId === item.id)
+        .reduce((rest, line) => rest - line.quantity, item.quantity ?? 0);
+      if (!item.productId || quantity <= 0) continue;
       await this.deps.products.restoreStock(
         item.productId,
-        item.quantity,
+        quantity,
         item.variationId ?? undefined,
       );
     }
@@ -1121,6 +1138,35 @@ export class OrderService {
   }
 
   /**
+   * What a refund comes to, before any money moves. Throws when the order, or
+   * one of its lines, doesn't have that much left to give back.
+   */
+  async planRefund(order: Order, input: CreateRefundInput): Promise<RefundPlan> {
+    const { settings } = this.deps;
+    const { lines, shippingMinor, nothingLeft } = planLines(
+      await this.getItems(order.id),
+      await this.getRefunds(order.id),
+      input.lineItems ?? [],
+      {
+        decimals: await settings.getInt('price_num_decimals'),
+        restock: input.restock ?? false,
+      },
+    );
+    const linesMinor = lines.reduce((sum, line) => sum + line.totalMinor + line.taxMinor, 0);
+    const leftMinor = Money.fromDb(order.total).minor - (await this.totalRefundedMinor(order.id));
+    // Taxes are rounded per line or once for the order, so the last lines can be a cent off.
+    const sumMinor = nothingLeft ? leftMinor : Math.min(linesMinor, leftMinor);
+    const checked = await this.checkRefundAmount(order, input.amount ?? minorToDb(sumMinor));
+    if (input.amount !== undefined && linesMinor > checked.amountMinor) {
+      throw new SpcndError(
+        'The lines add up to more than the amount of the refund.',
+        'invalid_refund_amount',
+      );
+    }
+    return { ...checked, lines, shippingMinor };
+  }
+
+  /**
    * Write down that the gateway is about to be asked for this refund. When an
    * earlier one never got an answer, that one comes back to be tried again,
    * and any other amount is refused until it is settled.
@@ -1166,17 +1212,23 @@ export class OrderService {
   ): Promise<OrderRefund> {
     const { db, bus } = this.deps;
     const order = await this.get(orderId);
+    const planned = () => this.planRefund(order, input);
     // Money that was paid out has to be recorded, whatever was refunded meanwhile.
-    const { amountMinor, alreadyRefunded } = sent
-      ? {
-          amountMinor: sent.amountMinor,
-          alreadyRefunded: await this.totalRefundedMinor(orderId),
-        }
-      : await this.checkRefundAmount(order, input.amount);
+    const paidOut = async ({ amountMinor }: GatewayRefund): Promise<RefundPlan> => ({
+      ...(await planned().catch(() => ({ lines: [], shippingMinor: 0 }))),
+      amountMinor,
+      alreadyRefunded: await this.totalRefundedMinor(orderId),
+    });
+    if (!sent) await planned();
 
-    const { refund, recordedBefore } = await db.transaction(async (tx) => {
+    const done = await db.transaction(async (tx) => {
       const s = tx.schema;
       await lockOrder(tx, orderId);
+      // Again, now that no other refund can get in between. Returned, not thrown, as
+      // in createFromCart.
+      const plan = await (sent ? paidOut(sent) : planned().catch((error: unknown) => ({ error })));
+      if ('error' in plan) return plan;
+      const { amountMinor, lines } = plan;
       const open = await findOpenGatewayRefund(tx, orderId);
       const recordedBefore = sent !== undefined && open?.key !== sent.key;
       // Recording an unanswered refund by hand settles it too.
@@ -1186,14 +1238,17 @@ export class OrderService {
         await tx.drizzle.insert(s.orderRefunds).values({
           orderId,
           amount: minorToDb(amountMinor),
+          taxTotal: minorToDb(lines.reduce((sum, line) => sum + line.taxMinor, 0)),
+          shippingTotal: minorToDb(plan.shippingMinor),
           reason: input.reason ?? null,
           refundedBy: input.refundedBy ?? null,
           refundedPayment: input.refundedPayment ?? false,
-          lineItems: input.lineItems ?? [],
+          lineItems: lines,
           dateCreated: nowIso(),
         });
         await this.updateCustomerTotals(tx, order.customerId);
-        if (input.restock) await this.restock(tx, orderId, input.lineItems ?? []);
+        await this.restock(tx, orderId, lines);
+        await this.deps.analytics?.syncOrder(tx, orderId);
       }
       const rows = await tx.drizzle
         .select()
@@ -1203,9 +1258,12 @@ export class OrderService {
         .limit(1);
       const row = rows[0];
       if (!row) throw new SpcndError('Refund insert failed', 'refund_insert_failed', 500);
-      return { refund: row, recordedBefore };
+      return { refund: row, recordedBefore, plan };
     });
+    if ('error' in done) throw done.error;
+    const { refund, recordedBefore, plan } = done;
     if (recordedBefore) return refund;
+    const { amountMinor, alreadyRefunded } = plan;
 
     await bus.emit(orderRefundCreated, { refund, order });
     const totalRefunded = alreadyRefunded + amountMinor;
@@ -1223,23 +1281,20 @@ export class OrderService {
     return refund;
   }
 
-  private async restock(
-    tx: SpcndDb,
-    orderId: number,
-    lines: NonNullable<CreateRefundInput['lineItems']>,
-  ): Promise<void> {
+  private async restock(tx: SpcndDb, orderId: number, lines: RefundLine[]): Promise<void> {
+    const back = lines.filter((line) => line.restocked);
+    if (back.length === 0) return;
     const items = await this.getItems(orderId, ['line_item']);
     await lockItems(tx, items);
     const byId = new Map(items.map((i) => [i.id, i]));
-    for (const line of lines) {
+    for (const line of back) {
       const item = byId.get(line.orderItemId);
-      if (item?.productId && line.quantity > 0) {
-        await this.deps.products.restoreStock(
-          item.productId,
-          line.quantity,
-          item.variationId ?? undefined,
-        );
-      }
+      if (!item?.productId) continue;
+      await this.deps.products.restoreStock(
+        item.productId,
+        line.quantity,
+        item.variationId ?? undefined,
+      );
     }
   }
 

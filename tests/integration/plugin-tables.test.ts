@@ -100,6 +100,7 @@ CREATE INDEX acme_starts_reason_idx ON acme_starts (reason);`,
         '0002_search',
         '0003_sale_dates',
         '0004_product_extras',
+        '0005_refund_lines',
         'acme/starts:0001_initial',
         'other/notes:0001_initial',
         'acme/starts:0002_reason',
@@ -181,6 +182,7 @@ CREATE INDEX acme_starts_reason_idx ON acme_starts (reason);`,
       await look([starts], 'SELECT 1');
       const connection = await config.connect();
       expect(await rollback(connection, 1)).toEqual([
+        '0005_refund_lines',
         '0004_product_extras',
         '0003_sale_dates',
         '0002_search',

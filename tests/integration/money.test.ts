@@ -7,6 +7,7 @@ import {
   taxesReport,
   variationsReport,
 } from '@spacendigital/analytics';
+import { migrate, rollback } from '@spacendigital/db';
 import { type SeedData, createSpcndApp } from 'spcnd-ecom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { databases, freshDatabase } from './databases.js';
@@ -170,6 +171,86 @@ for (const db of databases) {
       const cancelled = { statuses: ['cancelled'] };
       expect(await productsReport(read, cancelled)).toMatchObject([{ name: 'Mug', itemsSold: 3 }]);
       expect(await couponsReport(read, cancelled)).toMatchObject([{ code: 'ten' }]);
+    });
+
+    it('takes refunded items off sales, tax and profit, on the day of the refund', async () => {
+      const { orders, products } = app.core;
+      const mug = (await products.getBySlug('mug'))?.id ?? 0;
+      await products.update(mug, { cost: '6.0000' });
+      const { mugs } = await sell();
+      const read = app.core.db;
+      // Four mugs for 73.96 that cost 24.00. Nobody filled in what the cap cost.
+      expect(await revenueReport(read)).toMatchObject({
+        netRevenueMinor: 83_9100,
+        costMinor: 24_0000,
+        profitMinor: 49_9600,
+        withoutCostMinor: 9_9500,
+      });
+
+      const [line] = await orders.getItems(mugs, ['line_item']);
+      const lineItems = [{ orderItemId: line?.id ?? 0, quantity: 1 }];
+      const refund = await orders.createRefund(mugs, { lineItems, restock: true });
+      // A third of 53.97 and of 5.40 tax.
+      expect(refund).toMatchObject({ amount: '19.7900', taxTotal: '1.8000' });
+      expect(await revenueReport(read)).toMatchObject({
+        numItemsSold: 4,
+        grossSalesMinor: 92_3100,
+        refundsMinor: 19_7900,
+        totalSalesMinor: 72_5200,
+        netRevenueMinor: 65_9200,
+        taxesMinor: 6_6000,
+        costMinor: 18_0000,
+        profitMinor: 37_9700,
+      });
+      const figures = { itemsSold: 3, netRevenueMinor: 55_9700, profitMinor: 37_9700 };
+      expect(await productsReport(read)).toMatchObject([
+        { name: 'Mug', ordersCount: 2, ...figures },
+        { name: 'Cap', netRevenueMinor: 9_9500, costMinor: null, profitMinor: null },
+      ]);
+      expect(await categoriesReport(read)).toMatchObject([figures]);
+      expect(await taxesReport(read)).toMatchObject([{ ordersCount: 3, totalTaxMinor: 6_6000 }]);
+
+      // Five dollars back for the whole order: no item and no tax, but less profit.
+      await orders.createRefund(mugs, { amount: '5' });
+      const after = await revenueReport(read);
+      expect(after).toMatchObject({ netRevenueMinor: 60_9200, profitMinor: 32_9700 });
+
+      // Tomorrow's report has neither the sales nor the refunds.
+      const tomorrow = { after: new Date(Date.now() + 86_400_000).toISOString() };
+      expect(await productsReport(read, tomorrow)).toEqual([]);
+      expect(await revenueReport(read, tomorrow)).toMatchObject({
+        netRevenueMinor: 0,
+        costMinor: null,
+        profitMinor: null,
+      });
+      // The sales stay when the product is gone.
+      await products.delete(mug);
+      expect(await revenueReport(read)).toMatchObject({
+        netRevenueMinor: after.netRevenueMinor,
+        profitMinor: after.profitMinor,
+      });
+    });
+
+    it('refunds the last one once when it is asked for twice at the same time', async () => {
+      const { orders } = app.core;
+      const { mugs } = await sell();
+      const [line] = await orders.getItems(mugs, ['line_item']);
+      const back = (quantity: number) =>
+        orders.createRefund(mugs, { lineItems: [{ orderItemId: line?.id ?? 0, quantity }] });
+      await back(2);
+      const answers = await Promise.allSettled([back(1), back(1), back(1)]);
+      expect(answers.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(await orders.totalRefundedMinor(mugs)).toBe(59_3700);
+    });
+
+    it('keeps the sales when the tables for the reports are made anew', async () => {
+      await sell();
+      const read = app.core.db;
+      const reports = async () => [await revenueReport(read), await taxesReport(read)];
+      const before = await reports();
+      expect(await rollback(read, 4)).toEqual(['0005_refund_lines']);
+      expect(await migrate(read)).toEqual(['0005_refund_lines']);
+      expect(await reports()).toEqual(before);
     });
 
     it('compares prices as amounts, not as text', async () => {

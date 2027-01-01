@@ -399,7 +399,9 @@ export function storefrontRoutes(options: StorefrontOptions = {}) {
     if (!order || order.orderKey !== c.req.query('key')) {
       return c.json({ code: 'invalid_order_key', message: 'Invalid order key' }, 403);
     }
-    return c.json({ ...order, items: await core.orders.getItems(order.id) });
+    const items = await core.orders.getItems(order.id);
+    // What an item cost the shop is not for shoppers.
+    return c.json({ ...order, items: items.map(({ cost: _cost, ...item }) => item) });
   });
 
   return app;

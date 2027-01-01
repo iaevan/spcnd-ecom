@@ -666,6 +666,8 @@ export const orderItems = sqliteTable(
     total: money('total'),
     subtotalTax: money('subtotal_tax'),
     totalTax: money('total_tax'),
+    /** What one of them cost the shop when it was sold. None when that isn't known. */
+    cost: money('cost'),
     taxClass: text('tax_class'),
     taxStatus: text('tax_status'),
     taxes: json('taxes').$type<{
@@ -723,6 +725,9 @@ export const orderRefunds = sqliteTable(
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
     amount: money('amount').notNull().default('0.0000'),
+    /** How much of the amount is tax and how much is shipping, as far as its lines say. */
+    taxTotal: money('tax_total').notNull().default('0.0000'),
+    shippingTotal: money('shipping_total').notNull().default('0.0000'),
     reason: text('reason'),
     refundedBy: integer('refunded_by').references(() => customers.id, { onDelete: 'set null' }),
     refundedPayment: bool('refunded_payment').notNull().default(false),
@@ -1187,18 +1192,19 @@ export const orderStats = sqliteTable(
   ],
 );
 
+/** What was sold, a row for each item, and a minus row for each item given back. */
 export const orderProductLookup = sqliteTable(
   'order_product_lookup',
   {
+    id: id(),
     orderItemId: integer('order_item_id')
-      .primaryKey()
+      .notNull()
       .references(() => orderItems.id, { onDelete: 'cascade' }),
+    refundId: integer('refund_id').references(() => orderRefunds.id, { onDelete: 'cascade' }),
     orderId: integer('order_id')
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
-    productId: integer('product_id')
-      .notNull()
-      .references(() => products.id, { onDelete: 'cascade' }),
+    productId: integer('product_id').references(() => products.id, { onDelete: 'set null' }),
     variationId: integer('variation_id'),
     customerId: integer('customer_id'),
     qty: integer('qty').notNull().default(0),
@@ -1206,21 +1212,26 @@ export const orderProductLookup = sqliteTable(
     taxTotal: money('tax_total').notNull().default('0.0000'),
     shippingTotal: money('shipping_total').notNull().default('0.0000'),
     couponAmount: money('coupon_amount').notNull().default('0.0000'),
+    cost: money('cost'),
     dateCreated: ts('date_created').notNull(),
   },
   (t) => [
     index('order_product_lookup_order_idx').on(t.orderId),
+    index('order_product_lookup_item_idx').on(t.orderItemId),
     index('order_product_lookup_product_idx').on(t.productId),
     index('order_product_lookup_date_idx').on(t.dateCreated),
   ],
 );
 
+/** The tax of each order by rate, and a minus row for the tax of each refund. */
 export const orderTaxLookup = sqliteTable(
   'order_tax_lookup',
   {
+    id: id(),
     orderId: integer('order_id')
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
+    refundId: integer('refund_id').references(() => orderRefunds.id, { onDelete: 'cascade' }),
     taxRateId: integer('tax_rate_id').notNull(),
     dateCreated: ts('date_created').notNull(),
     shippingTax: money('shipping_tax').notNull().default('0.0000'),
@@ -1228,7 +1239,7 @@ export const orderTaxLookup = sqliteTable(
     totalTax: money('total_tax').notNull().default('0.0000'),
   },
   (t) => [
-    primaryKey({ columns: [t.orderId, t.taxRateId] }),
+    index('order_tax_lookup_order_idx').on(t.orderId),
     index('order_tax_lookup_rate_idx').on(t.taxRateId),
   ],
 );
